@@ -1,0 +1,64 @@
+# NEXUS simulation model
+
+## Scope and use
+
+NEXUS runs a small, deterministic, agent-based simulation of **Meridian**, a fictional city. The model exists to demonstrate simulation architecture, controlled interventions, repeatable experiments, and visual analysis. It is not calibrated against a municipality, does not ingest live city data, and must not be interpreted as a planning forecast or evidence of real-world causal effects.
+
+## World representation
+
+The street network is a 12-column by 8-row orthogonal graph (96 nodes). Every node connects to its immediate north, south, east, and west neighbours where those neighbours exist. Trips use breadth-first search to find a minimum-edge route. This grid deliberately abstracts away street geometry, intersections, elevation, accessibility, and travel demand by time of day.
+
+The initial population contains 76 persistent synthetic journeys. Each journey has a mode (car, walking, or transit), purpose, route, edge index, and progress along its current edge. When an agent reaches its destination, a new trip is generated from the world's deterministic pseudo-random state. Twenty-two synthetic businesses are distributed over the grid.
+
+## Agent movement
+
+At each tick, vehicle occupancy is counted on the current edge. Base movement is expressed as a fraction of an edge per tick:
+
+| Mode | Base movement per tick |
+|---|---:|
+| Walking | 0.16 |
+| Car | 0.30 |
+| Transit | 0.34 |
+| Transit with rapid-transit spine | 0.48 |
+
+Car movement is reduced by a congestion multiplier:
+
+`speed = baseSpeed / (1 + 0.17 × max(0, edgeLoad - 2))`
+
+A completed trip is replaced with a newly generated trip. The model uses a xorshift32 pseudo-random generator whose state is carried inside `CityState`; consequently, an identical initial seed and intervention sequence produce an identical sequence of states.
+
+## Mode choice and interventions
+
+The base car-choice threshold is 0.53. Implemented policy settings reduce that threshold: rapid transit (-0.17), pedestrian-first core (-0.08), mixed-use zoning (-0.06), and congestion pricing (-0.12). The walking-choice interval increases under pedestrian-first (+0.10) and mixed-use (+0.08) policies. Remaining probability is assigned to transit. These are intentionally simple behavioural rules, not empirically estimated elasticities.
+
+Five one-time interventions consume the model's initial $48B budget:
+
+| Intervention | Cost |
+|---|---:|
+| Rapid transit spine | $18B |
+| Pedestrian-first core | $6B |
+| Mixed-use zoning | $8B |
+| Connected greenways | $9B |
+| Congestion pricing | $3B |
+
+A policy can be implemented once. An unaffordable or repeated request leaves the state unchanged. Scenario presets are sequences of these same interventions, so the interface and experiment runner share the same policy logic.
+
+## Local economy
+
+Business revenue changes slowly on each tick in response to the current synthetic demand indicator, sector, and relevant policy multipliers. Revenue is bounded to the interval [30, 150]. There is no external supply chain, labour market, price discovery, business entry, or closure process in this version. The economy is an intentionally modest endogenous layer rather than a complete macroeconomic model.
+
+## Indicators
+
+The user interface displays traffic pressure, an estimated commute duration, air quality, livability, and business activity. They are composite model indicators derived from the synthetic agents and active interventions. Each equation is visible in `src/simulation/engine.ts`; bounds prevent numerical drift and are covered by regression tests. The numbers are model outputs, not physical units unless a unit is explicitly shown as a display convention.
+
+## Multi-seed experiments
+
+The experiment runner evaluates each policy portfolio against multiple deterministic starting populations. It reports the arithmetic mean and sample standard deviation:
+
+`s = sqrt( Σ(xᵢ - x̄)² / (n - 1) )`
+
+The reported spread describes sensitivity to the selected synthetic starting populations. It is not a confidence interval for the performance of a real city, and no causal inference should be drawn from it.
+
+## Known simplifications
+
+The current version does not model route choice under heterogeneous travel time, road capacities, actual transit schedules, pedestrian barriers, spatially explicit zoning regulation, household budgets, employment matching, demographic change, pollution dispersion, accessibility for disabled travellers, or calibration against observational data. These are explicit future research directions, not hidden assumptions.
