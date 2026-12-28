@@ -1,5 +1,6 @@
 import type { AgentProfile, InterventionId } from '../simulation/types';
 import { chooseAgentMode, createAgentProfile } from '../simulation/agent-behaviour';
+import { representativePoint } from '../geography/openstreetmap';
 import type { GeoDataset } from '../geography/openstreetmap';
 
 export type NetworkMetricKey =
@@ -93,6 +94,8 @@ export interface NetworkExperimentReport {
     assumedCarSpeedKph: number;
     assumedTransitSpeedKph: number;
     assumedWalkSpeedKph: number;
+    demandSamplingModel: 'uniform' | 'built-form-proxy';
+    demandFeaturesUsed: number;
   };
   methodology: string[];
   scenarios: NetworkScenarioResult[];
@@ -104,6 +107,7 @@ export interface NetworkExperimentOptions {
   replicates: number;
   agentsPerReplicate: number;
   baseSeed: number;
+  demandSamplingModel?: 'uniform' | 'built-form-proxy';
 }
 
 const POLICY_PORTFOLIOS: { id: string; name: string; interventions: InterventionId[] }[] = [
@@ -340,21 +344,93 @@ function zoneFor(lat: number, lon: number, center: GeoDataset['center']): ZoneId
   return 'south-east';
 }
 
+interface DemandWeights {
+  origin: number[];
+  destination: number[];
+  featureCount: number;
+  usedBuiltFormProxy: boolean;
+}
+
+/**
+ * Builds a transparent local activity proxy from OSM buildings and amenities.
+ * It is not population, employment, land-use, or trip-survey data.
+ */
+function makeDemandWeights(dataset: GeoDataset, nodes: GeoDataset['nodes']): DemandWeights {
+  const radiusM = 250;
+  const buckets = new Map<string, Array<{ x: number; y: number; kind: 'building' | 'amenity' }>>();
+  let featureCount = 0;
+  const project = (lat: number, lon: number) => ({
+    x: (lon - dataset.center.lon) * 111_320 * Math.cos(dataset.center.lat * Math.PI / 180),
+    y: (lat - dataset.center.lat) * 110_574,
+  });
+  for (const feature of dataset.features) {
+    if (feature.kind !== 'building' && feature.kind !== 'amenity') continue;
+    const point = representativePoint(feature);
+    if (!point) continue;
+    const xy = project(point.lat, point.lon);
+    const key = Math.floor(xy.x / radiusM) + ':' + Math.floor(xy.y / radiusM);
+    const bucket = buckets.get(key) ?? [];
+    bucket.push({ ...xy, kind: feature.kind });
+    buckets.set(key, bucket);
+    featureCount += 1;
+  }
+
+  const origin: number[] = [];
+  const destination: number[] = [];
+  nodes.forEach((node) => {
+    const position = project(node.lat, node.lon);
+    const baseX = Math.floor(position.x / radiusM);
+    const baseY = Math.floor(position.y / radiusM);
+    let buildings = 0;
+    let amenities = 0;
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (const feature of buckets.get((baseX + dx) + ':' + (baseY + dy)) ?? []) {
+          if (Math.hypot(position.x - feature.x, position.y - feature.y) > radiusM) continue;
+          if (feature.kind === 'building') buildings += 1;
+          else amenities += 1;
+        }
+      }
+    }
+    // Small positive floors keep low-mapped-coverage areas sampleable.
+    origin.push(1 + Math.min(12, buildings) * 0.2 + Math.min(10, amenities) * 0.12);
+    destination.push(1 + Math.min(10, amenities) * 0.45 + Math.min(8, buildings) * 0.06);
+  });
+  return { origin, destination, featureCount, usedBuiltFormProxy: featureCount > 0 };
+}
+
+function weightedPick<T>(items: T[], weights: number[], random: () => number): T {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let threshold = random() * total;
+  for (let index = 0; index < items.length; index += 1) {
+    threshold -= weights[index];
+    if (threshold <= 0) return items[index];
+  }
+  return items[items.length - 1];
+}
+
 function makePopulation(
   dataset: GeoDataset,
   walkGraph: Graph,
   roadGraph: Graph,
   seed: number,
   agents: number,
+  demandSamplingModel: 'uniform' | 'built-form-proxy',
 ): ReplicatePopulation {
   const random = seededRandom(seed);
   const nodes = dataset.nodes.filter((node) => (walkGraph.get(node.id)?.length ?? 0) + (roadGraph.get(node.id)?.length ?? 0) > 0);
   if (nodes.length < 2) throw new Error('The imported map does not contain enough connected street nodes for an experiment.');
+  const demandWeights = makeDemandWeights(dataset, nodes);
+  const weighted = demandSamplingModel === 'built-form-proxy' && demandWeights.usedBuiltFormProxy;
+  const originWeights = weighted ? demandWeights.origin : nodes.map(() => 1);
+  const destinationWeights = weighted ? demandWeights.destination : nodes.map(() => 1);
+  const pickOrigin = () => weightedPick(nodes, originWeights, random);
+  const pickDestination = () => weightedPick(nodes, destinationWeights, random);
 
   const trips: TripTemplate[] = [];
   for (let index = 0; index < agents; index += 1) {
-    let origin = nodes[Math.floor(random() * nodes.length)];
-    let destination = nodes[Math.floor(random() * nodes.length)];
+    let origin = pickOrigin();
+    let destination = pickDestination();
     let walkPath: RoutePath | null = null;
     let roadPath: RoutePath | null = null;
     for (let attempt = 0; attempt < 24; attempt += 1) {
@@ -362,7 +438,7 @@ function makePopulation(
       roadPath = null;
       if (origin.id === destination.id) {
         if (attempt < 23) {
-          destination = nodes[Math.floor(random() * nodes.length)];
+          destination = pickDestination();
           continue;
         }
         break;
@@ -371,8 +447,8 @@ function makePopulation(
       roadPath = shortestPath(roadGraph, origin.id, destination.id);
       if (walkPath || roadPath) break;
       if (attempt < 23) {
-        origin = nodes[Math.floor(random() * nodes.length)];
-        destination = nodes[Math.floor(random() * nodes.length)];
+        origin = pickOrigin();
+        destination = pickDestination();
       }
     }
     const generated = createAgentProfile(Math.floor(random() * 0x7fffffff) + 1);
@@ -569,12 +645,16 @@ export function runUrbanNetworkExperiment(
   if (!Number.isInteger(options.baseSeed) || options.baseSeed < 1) {
     throw new RangeError('The experiment seed must be a positive integer.');
   }
+  const demandSamplingModel = options.demandSamplingModel ?? 'built-form-proxy';
+  if (demandSamplingModel !== 'uniform' && demandSamplingModel !== 'built-form-proxy') {
+    throw new RangeError('Choose either built-form-proxy or uniform demand sampling.');
+  }
 
   const walkGraph = buildGraph(dataset, 'walk');
   const roadGraph = buildGraph(dataset, 'road');
   const populations = Array.from({ length: options.replicates }, (_, index) => {
     const seed = (options.baseSeed + Math.imul(index, 0x9e3779b9)) >>> 0 || 1;
-    return makePopulation(dataset, walkGraph, roadGraph, seed, options.agentsPerReplicate);
+    return makePopulation(dataset, walkGraph, roadGraph, seed, options.agentsPerReplicate, demandSamplingModel);
   });
 
   const scenarioRuns = POLICY_PORTFOLIOS.map((portfolio) => ({
@@ -619,7 +699,7 @@ export function runUrbanNetworkExperiment(
   ];
 
   return {
-    schemaVersion: 'nexus-network-report/1.0',
+    schemaVersion: 'nexus-network-report/1.1',
     generatedAt: new Date().toISOString(),
     dataset: {
       place: dataset.place,
@@ -635,9 +715,14 @@ export function runUrbanNetworkExperiment(
       baseSeed: options.baseSeed,
       replicateSeeds: populations.map((population) => population.seed),
       ...DEFAULT_SETTINGS,
+      demandSamplingModel: demandSamplingModel === 'built-form-proxy' && makeDemandWeights(dataset, dataset.nodes).usedBuiltFormProxy ? 'built-form-proxy' : 'uniform',
+      demandFeaturesUsed: dataset.features.filter((feature) => feature.kind === 'building' || feature.kind === 'amenity').length,
     },
     methodology: [
-      'The study area is an OpenStreetMap extract. Origin and destination nodes are sampled uniformly from its routable street graph, not from the synthetic Meridian grid. Sampling is not weighted by population, jobs, housing, or observed trip demand.',
+      demandSamplingModel === 'built-form-proxy'
+        ? 'Origins are weighted by nearby OSM building and amenity feature density within 250 m; destinations receive stronger weights from nearby mapped amenities and a smaller building-context term. This local built-form/activity proxy is not population, employment, parcel use, trip survey demand, or a calibrated origin–destination matrix. A uniform fallback is used when the extract has no building/amenity features.'
+        : 'Origin and destination nodes are sampled uniformly from the routable street graph. This is a baseline sampling design, not population-weighted or survey-derived demand.',
+      'The study area is an OpenStreetMap extract. Origin and destination nodes are sampled from its routable street graph, not from the synthetic Meridian grid. Sampling is not weighted by population, jobs, housing, or observed trip demand.',
       'Each replicate creates a heterogeneous traveller population using deterministic seeded behavioural profiles. Replicate seeds are derived from the base seed and a fixed integer stride. Trips begin and end at sampled graph nodes and are routed over directed OSM street edges with Dijkstra shortest-path search.',
       'Walking routes exclude motorway classes and favour pedestrian streets where mapped. Motorized routes exclude pedestrian-only classes and preserve the direction of OSM one-way edges.',
       'A matched design reuses the same sampled origins, destinations, profiles and random choice values across every policy portfolio within a replicate. Reported policy deltas are paired against the no-new-policy baseline.',
