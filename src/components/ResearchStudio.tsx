@@ -25,6 +25,30 @@ function MetricTile({ label, value, suffix = '', icon }: { label: string; value:
   return <div className="research-metric"><span className="research-metric-icon">{icon}</span><span className="research-metric-label">{label}</span><strong>{value.toFixed(1)}<small>{suffix}</small></strong></div>;
 }
 
+
+type AmenityCategory = 'education' | 'health' | 'food' | 'retail' | 'mobility' | 'recreation' | 'community' | 'other';
+const AMENITY_STYLE: Record<AmenityCategory, { label: string; color: string; glyph: string }> = {
+  education: { label: 'Education', color: '#83b9e5', glyph: 'E' },
+  health: { label: 'Health', color: '#e58c83', glyph: '+' },
+  food: { label: 'Food & drink', color: '#e6b56d', glyph: 'F' },
+  retail: { label: 'Retail', color: '#c6a0df', glyph: 'R' },
+  mobility: { label: 'Mobility', color: '#82c8b5', glyph: 'M' },
+  recreation: { label: 'Recreation', color: '#a8c879', glyph: 'P' },
+  community: { label: 'Community', color: '#e3a5c2', glyph: 'C' },
+  other: { label: 'Other', color: '#c5c9bd', glyph: '·' },
+};
+function amenityCategory(tags: Record<string, string>): AmenityCategory {
+  const values = [tags.amenity, tags.shop, tags.leisure, tags.tourism, tags.healthcare, tags.office, tags.public_transport].filter(Boolean).join(' ').toLowerCase();
+  if (/school|university|college|kindergarten|library|training/.test(values)) return 'education';
+  if (/hospital|clinic|doctors|dentist|pharmacy|healthcare|veterinary/.test(values)) return 'health';
+  if (/restaurant|cafe|fast_food|food_court|bar|pub|bakery|ice_cream|biergarten/.test(values)) return 'food';
+  if (/shop|supermarket|convenience|marketplace|department_store|mall|retail/.test(values)) return 'retail';
+  if (/bus_station|taxi|fuel|charging_station|bicycle_rental|car_sharing|public_transport|parking/.test(values)) return 'mobility';
+  if (/park|playground|sports|pitch|stadium|fitness|swimming_pool|garden|recreation|sports_centre/.test(values)) return 'recreation';
+  if (/community_centre|community|social_facility|place_of_worship|townhall|post_office|arts_centre|theatre|cinema|fire_station|police/.test(values)) return 'community';
+  return 'other';
+}
+
 type MapLayer = 'streets' | SpatialLayerId;
 
 const SPATIAL_LAYER_OPTIONS: { id: MapLayer; label: string; description: string; favorable: boolean }[] = [
@@ -70,7 +94,7 @@ function CityMap({
   const polygons = dataset.features.filter((feature) =>
     (feature.kind === 'green' || feature.kind === 'building') && feature.coordinates.length > 2,
   ).slice(0, 700);
-  const amenities = dataset.features.filter((feature) => feature.kind === 'amenity').slice(0, 500);
+  const amenities = dataset.features.filter((feature) => feature.kind === 'amenity').slice(0, 900);
   const layerMeta = SPATIAL_LAYER_OPTIONS.find((option) => option.id === layer);
   const selectPoint = (event: MouseEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -139,10 +163,32 @@ function CityMap({
         />}
       </g>;
     })}
-    {amenities.map((feature) => {
+    {amenities.filter((feature) => amenityFilters.includes(amenityCategory(feature.tags))).map((feature) => {
       const [lon, lat] = feature.coordinates[0];
-      return <circle key={feature.id} cx={points.x(lon)} cy={points.y(lat)} r="2.3" fill="#e8c887" opacity=".85" />;
+      const category = amenityCategory(feature.tags);
+      const style = AMENITY_STYLE[category];
+      const selected = selectedAmenity?.id === feature.id;
+      return <g key={feature.id} transform={`translate(${points.x(lon)} ${points.y(lat)})`}
+        role="button" tabIndex={0} aria-label={(feature.name || feature.tags.amenity || feature.tags.shop || 'Unnamed place') + ', ' + style.label}
+        onClick={(event) => { event.stopPropagation(); onSelectAmenity(feature); }}
+        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); setSelectedAmenity(feature); } }}
+        style={{ cursor: 'pointer' }}>
+        <circle r={selected ? 9 : 6.2} fill="#101a16" stroke={style.color} strokeWidth={selected ? 2.6 : 1.5} />
+        <text y="2.7" textAnchor="middle" fontSize="7.5" fontWeight="800" fill={style.color} pointerEvents="none">{style.glyph}</text>
+        <title>{feature.name || 'Unnamed place'} · {style.label} · {feature.tags.amenity || feature.tags.shop || feature.tags.leisure || 'mapped feature'}</title>
+      </g>;
     })}
+    {selectedAmenity && (() => {
+      const [lon, lat] = selectedAmenity.coordinates[0];
+      const style = AMENITY_STYLE[amenityCategory(selectedAmenity.tags)];
+      const x = Math.min(640, Math.max(160, points.x(lon)));
+      const y = Math.max(58, points.y(lat) - 22);
+      return <g pointerEvents="none">
+        <rect x={x - 112} y={y - 37} width="224" height="31" rx="4" fill="#f1eadb" stroke={style.color} strokeWidth="1.5" />
+        <text x={x} y={y - 25} textAnchor="middle" fontSize="9" fontWeight="700" fill="#25352c">{(selectedAmenity.name || 'Unnamed place').slice(0, 34)}</text>
+        <text x={x} y={y - 13} textAnchor="middle" fontSize="7.5" fill="#58675c">{style.label.toUpperCase()} · {(selectedAmenity.tags.amenity || selectedAmenity.tags.shop || selectedAmenity.tags.leisure || 'OSM').replace(/_/g, ' ').toUpperCase()}</text>
+      </g>;
+    })()}
     {routePoints.length > 1 && <polyline
       points={routePoints.map((node) => points.x(node.lon) + ',' + points.y(node.lat)).join(' ')}
       fill="none" stroke="#d5ef79" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".92"
@@ -166,6 +212,8 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
   const [mapProgress, setMapProgress] = useState('');
   const [spatialLayer, setSpatialLayer] = useState<MapLayer>('streets');
   const [spatialView, setSpatialView] = useState<SpatialEnvironmentView>('scenario');
+  const [amenityFilters, setAmenityFilters] = useState<AmenityCategory[]>(Object.keys(AMENITY_STYLE) as AmenityCategory[]);
+  const [selectedAmenity, setSelectedAmenity] = useState<GeoDataset['features'][number] | null>(null);
   const [mapError, setMapError] = useState('');
   const [origin, setOrigin] = useState<string | null>(null);
   const [destination, setDestination] = useState<string | null>(null);
@@ -316,7 +364,23 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
               <button className={spatialView === 'scenario' ? 'active' : ''} aria-pressed={spatialView === 'scenario'} onClick={() => setSpatialView('scenario')}>POLICY PATH</button>
             </div>
           </div>
-          <div className="osm-map-wrap"><CityMap dataset={dataset} state={state} onRouteChange={chooseRoutePoint} route={route} layer={spatialLayer} view={spatialView} /></div>
+          <div className="amenity-explorer" aria-label="Amenity category filters">
+            <div className="amenity-explorer-heading"><span>PLACE CATEGORIES</span><small>{dataset.features.filter((feature) => feature.kind === 'amenity').length.toLocaleString()} MAPPED PLACES</small></div>
+            <div className="amenity-filter-list">
+              {(Object.keys(AMENITY_STYLE) as AmenityCategory[]).map((category) => {
+                const count = dataset.features.filter((feature) => feature.kind === 'amenity' && amenityCategory(feature.tags) === category).length;
+                const active = amenityFilters.includes(category);
+                const style = AMENITY_STYLE[category];
+                return <button key={category} type="button" className={active ? 'amenity-filter is-active' : 'amenity-filter'} aria-pressed={active}
+                  onClick={() => setAmenityFilters((current) => active ? current.filter((item) => item !== category) : [...current, category])}>
+                  <i style={{ '--amenity-color': style.color } as React.CSSProperties}>{style.glyph}</i><span>{style.label}</span><b>{count}</b>
+                </button>;
+              })}
+              <button type="button" className="amenity-filter amenity-filter-all" onClick={() => setAmenityFilters(amenityFilters.length === 8 ? [] : Object.keys(AMENITY_STYLE) as AmenityCategory[])}>{amenityFilters.length === 8 ? 'HIDE ALL' : 'SHOW ALL'}</button>
+            </div>
+            <p>Choose a category to isolate places on the map. Select a marker to inspect its OpenStreetMap tags.</p>
+          </div>
+          <div className="osm-map-wrap"><CityMap dataset={dataset} state={state} onRouteChange={chooseRoutePoint} route={route} layer={spatialLayer} view={spatialView} amenityFilters={amenityFilters} selectedAmenity={selectedAmenity} onSelectAmenity={setSelectedAmenity} /></div>
           {spatialLayer !== 'streets' && <div className="spatial-map-legend">
             <span><b>{SPATIAL_LAYER_OPTIONS.find((option) => option.id === spatialLayer)?.description}</b><small>{spatialView === 'baseline' ? 'NO-NEW-POLICY REFERENCE' : 'ACTIVE POLICY SCENARIO'} · RELATIVE INDEX, NOT A PHYSICAL UNIT</small></span>
             <div className="spatial-legend-scale"><i /><span>LOW</span><span>MEDIUM</span><span>HIGH</span></div>
