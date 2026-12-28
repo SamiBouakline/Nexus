@@ -69,7 +69,7 @@ function spatialColor(score: number, favorable: boolean) {
 }
 
 function CityMap({
-  dataset, state, onRouteChange, route, layer, view,
+  dataset, state, onRouteChange, route, layer, view, amenityFilters, selectedAmenity, onSelectAmenity,
 }: {
   dataset: GeoDataset;
   state: CityState;
@@ -77,6 +77,9 @@ function CityMap({
   route: string[];
   layer: MapLayer;
   view: SpatialEnvironmentView;
+  amenityFilters: AmenityCategory[];
+  selectedAmenity: GeoDataset['features'][number] | null;
+  onSelectAmenity: (feature: GeoDataset['features'][number]) => void;
 }) {
   const points = useMemo(() => {
     const bounds = dataset.bounds;
