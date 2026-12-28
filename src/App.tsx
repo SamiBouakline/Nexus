@@ -155,27 +155,29 @@ export default function App() {
       <a className="brand-lockup" href="#" aria-label="NEXUS home"><span className="brand-mark"><Waypoints size={21} /></span>
         <span><b className="brand-name">NEXUS <i>/</i> FIELDNOTES</b><small className="brand-caption">NOTES ON HOW CITIES WORK</small></span>
       </a>
-      <div className="topbar-center"><span className="live-indicator" /> FIELD STUDY 001 · MERIDIAN <i>/</i> MODEL 02 <small>v2.0.0</small></div>
+      <nav className="topbar-center atlas-nav" aria-label="Main navigation"><a href="#atlas">THE ATLAS</a><a href="#readings">READINGS</a><a href="#interventions">POLICY DESK</a><a href="#research">RESEARCH</a></nav>
       <div className="topbar-right"><span className="environment-tag">SANDBOX ENVIRONMENT</span><span className="avatar">NX</span></div>
     </header>
     <main className="main-content">
-      <section className="page-heading"><div>
-        <div className="breadcrumb"><span>WORKSPACE</span><span>/</span><span>URBAN SYSTEMS</span><span>/</span><b>METROPOLIS 01</b></div>
-        <h1>The city is never finished.<br /><em>Neither is the map.</em></h1>
-        <p>A working atlas for asking better questions about streets, movement, public space and the consequences of changing them.</p>
-      </div>
-      <div className="clock-card"><span className="clock-icon"><Clock3 size={17} /></span><span><small>SIMULATION TIME</small><b>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')} <i>·</i> {clock}</b></span><span className="clock-tick">T+{String(state.tick).padStart(4, '0')}</span></div>
+      <section className="page-heading fieldnote-hero">
+        <div className="hero-copy">
+          <div className="breadcrumb"><span>FIELDNOTES</span><span>/</span><span>URBAN SYSTEMS</span><span>/</span><b>MERIDIAN, 001</b></div>
+          <div className="hero-overline"><span className="hero-rule" /> AN ATLAS OF POSSIBLE CITIES <span className="hero-edition">VOL. 01 / 2026</span></div>
+          <h1>A city is a draft.<br /><em>We keep editing.</em></h1>
+          <p>NEXUS is a place to pull an urban system apart, change one of its rules, and watch the consequences move through the whole.</p>
+        </div>
+        <aside className="hero-margin" aria-label="Field note metadata">
+          <div className="hero-margin-number">01<span>/</span>04</div>
+          <div className="hero-margin-copy"><span>THE SPECIMEN</span><b>Meridian</b><small>A synthetic city model<br />with a real-world lens.</small></div>
+          <div className="clock-card"><span className="clock-icon"><Clock3 size={17} /></span><span><small>MODEL TIME</small><b>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')} <i>·</i> ${clock}</b></span><span className="clock-tick">T+{String(state.tick).padStart(4, '0')}</span></div>
+        </aside>
+        <div className="hero-folio" aria-hidden="true">N° 001</div>
       </section>
 
-      <section className="metrics-grid" aria-label="City performance indicators">
-        <Metric label="TRAFFIC INDEX" value={state.metrics.traffic} unit="/ 100" icon={<CarFront size={16} />} history={history.map((x) => x.traffic)} inverse />
-        <Metric label="AVG. COMMUTE" value={state.metrics.commute} unit="MIN" icon={<Clock3 size={16} />} history={history.map((x) => x.commute)} inverse />
-        <Metric label="AIR QUALITY" value={state.metrics.airQuality} unit="/ 100" icon={<Leaf size={16} />} history={history.map((x) => x.airQuality)} />
-        <Metric label="LIVABILITY" value={state.metrics.livability} unit="/ 100" icon={<Users size={16} />} history={history.map((x) => x.livability)} />
-      </section>
+      <div className="section-annotation"><span>01 — THE CITY, IN MOTION</span><i /> <span>SELECT A DISTRICT / CHANGE A LAYER / RUN THE CLOCK</span></div>
 
       <section className="workspace-grid"><div className="map-column">
-        <section className="panel map-panel">
+        <section className="panel map-panel" id="atlas">
           <div className="panel-heading map-heading"><div className="panel-title-group"><span className="panel-icon"><MapPin size={17} /></span><span><h2>Meridian / street fabric</h2><p>96 NODES <i>·</i> 5 DISTRICTS <i>·</i> MODEL 01</p></span></div>
             <div className="map-heading-right"><span className="model-status"><i /> ENGINE ONLINE</span><button className="export-button" onClick={exportState}><Download size={13} /> EXPORT STATE</button></div>
           </div>
@@ -206,7 +208,7 @@ export default function App() {
           <div className="scenario-summary"><i /> CURRENT CONFIGURATION <b>{selectedScenario?.name.toUpperCase() ?? 'CUSTOM CONFIGURATION'}</b></div>
         </section>
 
-        <section className="panel intervention-panel"><div className="panel-heading intervention-heading"><div className="panel-title-group"><span className="panel-icon policy-icon"><Waypoints size={17} /></span><span><h2>Rewrite the rules</h2><p>CHANGE THE SYSTEM PARAMETERS</p></span></div></div>
+        <section className="panel intervention-panel" id="interventions"><div className="panel-heading intervention-heading"><div className="panel-title-group"><span className="panel-icon policy-icon"><Waypoints size={17} /></span><span><h2>Rewrite the rules</h2><p>CHANGE THE SYSTEM PARAMETERS</p></span></div></div>
           <div className="budget-strip"><span className="budget-symbol"><Wallet size={15} /></span><span className="budget-copy"><small>REMAINING CAPITAL</small><b>$ {state.budget.toFixed(1)}B <i>/ $48.0B</i></b></span><span className="budget-track"><i style={{ width: (state.budget / 48 * 100) + '%' }} /></span></div>
           <div className="intervention-list">{interventions.map((item) => {
             const policy = INTERVENTIONS[item.id];
@@ -225,6 +227,19 @@ export default function App() {
         </section>
       </aside></section>
 
+      <section className="reading-room" id="readings">
+        <div className="reading-heading">
+          <div><span>02 — A RUNNING READOUT</span><h2>Four signals.<br /><em>One moving system.</em></h2></div>
+          <p>Live outputs from the Meridian model. These are illustrative indices, not measured conditions in a real city.</p>
+        </div>
+        <div className="metrics-grid" aria-label="City performance indicators">
+          <Metric label="TRAFFIC PRESSURE" value={state.metrics.traffic} unit="/ 100" icon={<CarFront size={16} />} history={history.map((x) => x.traffic)} inverse />
+          <Metric label="AVERAGE JOURNEY" value={state.metrics.commute} unit="MIN" icon={<Clock3 size={16} />} history={history.map((x) => x.commute)} inverse />
+          <Metric label="AIR QUALITY INDEX" value={state.metrics.airQuality} unit="/ 100" icon={<Leaf size={16} />} history={history.map((x) => x.airQuality)} />
+          <Metric label="LIVABILITY INDEX" value={state.metrics.livability} unit="/ 100" icon={<Users size={16} />} history={history.map((x) => x.livability)} />
+        </div>
+      </section>
+
       <section className="bottom-section">
         <section className="panel events-panel"><div className="panel-heading compact-heading"><span><h2>Field observations</h2><p>SIMULATION TELEMETRY · MOST RECENT FIRST</p></span><b className="event-count">{state.events.length} EVENTS</b></div>
           <div className="events-list">{state.events.slice(0, 4).map((event) => <EventItem event={event} key={event.id + '-' + event.tick} />)}</div>
@@ -234,7 +249,7 @@ export default function App() {
           <div className="mode-bar"><i className="mode-car" style={{ width: state.metrics.carShare + '%' }} /><i className="mode-walk" style={{ width: walkShare + '%' }} /><i className="mode-transit" style={{ width: transitShare + '%' }} /></div>
         </section>
       </section>
-      <ResearchStudio state={state} onRestoreState={(next) => { setRunning(false); setState(next); setHistory([next.metrics]); setScenarioId('custom'); setResults(null); }} />
+      <div id="research"><ResearchStudio state={state} onRestoreState={(next) => { setRunning(false); setState(next); setHistory([next.metrics]); setScenarioId('custom'); setResults(null); }} /></div>
       <footer className="app-footer"><span>© 2026 NEXUS SIMULATION LAB</span><span>MODEL BUILD 2.0.0 <i>·</i> OPEN GEOGRAPHIC DATA <i>·</i> LOCAL-FIRST WORKSPACE</span><span>BUILT FOR EXPERIMENTATION</span></footer>
     </main>
     {results && <Modal results={results} close={() => setResults(null)} />}
