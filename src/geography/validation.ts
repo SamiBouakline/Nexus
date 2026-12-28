@@ -279,7 +279,7 @@ export function compareFacilityInventory(
     buckets.set(key, bucket);
   }
 
-  const candidates: { referenceIndex: number; osmIndex: number; distanceM: number; category: ValidationCategory }[] = [];
+  const osmIndexById = new Map(osmFacilities.map((item, index) => [item.id, index]));\n  const candidates: { referenceIndex: number; osmIndex: number; distanceM: number; category: ValidationCategory }[] = [];
   inAreaReferences.forEach((reference, referenceIndex) => {
     const point = project(reference, dataset.center);
     const bx = Math.floor(point.x / cellSize);
@@ -362,73 +362,17 @@ export function compareAccessObservations(
   requestedToleranceM = 150,
 ): AccessValidationResult {
   const matchToleranceM = clamp(requestedToleranceM, 25, 1000);
-  const bounds = (point: { lat: number; lon: number }) =>
-    point.lat >= Math.min(...analysis.samples.map((sample) => sample.lat)) &&
-    point.lat <= Math.max(...analysis.samples.map((sample) => sample.lat)) &&
-    point.lon >= Math.min(...analysis.samples.map((sample) => sample.lon)) &&
-    point.lon <= Math.max(...analysis.samples.map((sample) => sample.lon));
-  const inArea = references.filter(bounds);
-  const pairs: AccessValidationResult['pairs'] = [];
-  let tooFarFromGrid = 0;
-  let noModelRoute = 0;
-
-  for (const reference of inArea) {
-    let nearest: AccessibilityAnalysis['samples'][number] | null = null;
-    let nearestDistance = Infinity;
-    for (const sample of analysis.samples) {
-      const distanceM = haversineMeters(reference, { lat: sample.lat, lon: sample.lon });
-      if (distanceM < nearestDistance) {
-        nearestDistance = distanceM;
-        nearest = sample;
-      }
-    }
-    if (!nearest || nearestDistance > matchToleranceM) { tooFarFromGrid += 1; continue; }
-    const distance = nearest.distancesM[reference.category];
-    if (distance === null) { noModelRoute += 1; continue; }
-    const modelMinutes = distance / 1000 / analysis.walkingSpeedKph * 60;
-    pairs.push({
-      observationId: reference.id,
-      category: reference.category,
-      observedMinutes: reference.observedMinutes,
-      modelMinutes,
-      errorMinutes: modelMinutes - reference.observedMinutes,
-      gridOffsetM: nearestDistance,
-    });
-  }
-
-  const errors = pairs.map((pair) => pair.errorMinutes);
-  const absoluteErrors = errors.map(Math.abs);
-  const maeMinutes = absoluteErrors.length ? absoluteErrors.reduce((sum, value) => sum + value, 0) / absoluteErrors.length : null;
-  const rmseMinutes = errors.length ? Math.sqrt(errors.reduce((sum, value) => sum + value ** 2, 0) / errors.length) : null;
-  const meanBiasMinutes = errors.length ? errors.reduce((sum, value) => sum + value, 0) / errors.length : null;
-  const medianAbsoluteErrorMinutes = percentile(absoluteErrors, 0.5);
-  const observed = pairs.map((pair) => pair.observedMinutes);
-  const predicted = pairs.map((pair) => pair.modelMinutes);
-  let pearsonCorrelation: number | null = null;
-  if (pairs.length >= 3) {
-    const observedMean = observed.reduce((sum, value) => sum + value, 0) / observed.length;
-    const predictedMean = predicted.reduce((sum, value) => sum + value, 0) / predicted.length;
-    const covariance = pairs.reduce((sum, _, index) => sum + (observed[index] - observedMean) * (predicted[index] - predictedMean), 0);
-    const observedVariance = observed.reduce((sum, value) => sum + (value - observedMean) ** 2, 0);
-    const predictedVariance = predicted.reduce((sum, value) => sum + (value - predictedMean) ** 2, 0);
-    if (observedVariance > 0 && predictedVariance > 0) pearsonCorrelation = covariance / Math.sqrt(observedVariance * predictedVariance);
-  }
-
-  return {
-    generatedAt: new Date().toISOString(),
-    matchToleranceM,
-    walkingSpeedKph: analysis.walkingSpeedKph,
-    inputCount: references.length,
-    observationsWithinArea: inArea.length,
-    observationsOutsideArea: references.length - inArea.length,
-    matched: pairs.length,
-    tooFarFromGrid,
-    noModelRoute,
-    maeMinutes,
-    rmseMinutes,
-    meanBiasMinutes,
-    medianAbsoluteErrorMinutes,
-    pearsonCorrelation,
-    pairs,
-  };
-}
+  const sampleBounds = analysis.samples.reduce((bounds, sample) => ({
+    south: Math.min(bounds.south, sample.lat),
+    north: Math.max(bounds.north, sample.lat),
+    west: Math.min(bounds.west, sample.lon),
+    east: Math.max(bounds.east, sample.lon),
+  }), { south: Infinity, north: -Infinity, west: Infinity, east: -Infinity });
+  const latitudePadding = (analysis.sampleSpacingM / 2) / 110_574;
+  const longitudePadding = (analysis.sampleSpacingM / 2) /
+    (111_320 * Math.max(0.2, Math.cos((sampleBounds.south + sampleBounds.north) / 2 * Math.PI / 180)));
+  const bounds = (point: { lat: number; lon: number }) => analysis.samples.length > 0 &&
+    point.lat >= sampleBounds.south - latitudePadding &&
+    point.lat <= sampleBounds.north + latitudePadding &&
+    point.lon >= sampleBounds.west - longitudePadding &&
+    point.lon <= sampleBounds.east + longitudePadding;
