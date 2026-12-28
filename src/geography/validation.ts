@@ -290,8 +290,8 @@ export function compareFacilityInventory(
         for (const osm of bucket) {
           const distanceM = Math.hypot(point.x - osm.x, point.y - osm.y);
           if (distanceM <= toleranceM) {
-            const osmIndex = osmFacilities.indexOf(osm);
-            if (osmIndex >= 0) candidates.push({ referenceIndex, osmIndex, distanceM, category: reference.category });
+            const osmIndex = osmIndexById.get(osm.id);
+            if (osmIndex !== undefined) candidates.push({ referenceIndex, osmIndex, distanceM, category: reference.category });
           }
         }
       }
