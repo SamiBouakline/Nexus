@@ -16,7 +16,7 @@ The report stores the study-area label, OSM load time, bounding box, network cou
 
 ## Spatial population and route assignment
 
-Each replicate generates a deterministic heterogeneous population using NEXUS traveller profiles. Each traveller receives an origin and destination selected from the imported graph. The origin is assigned to one of four geographic quadrants relative to the study-area centre.
+Each replicate generates a deterministic heterogeneous population using NEXUS traveller profiles. Each traveller receives an origin and destination selected uniformly from the imported routable street nodes. This is not weighted by census population, housing, employment, amenities, or observed trip demand. The origin is assigned to one of four geographic quadrants relative to the study-area centre.
 
 Two directed graphs are constructed from OSM highway classes:
 - The walking graph excludes motorway and motorway-link edges and applies lower generalized route costs to mapped pedestrian-friendly classes.
@@ -26,9 +26,9 @@ Routes are computed with Dijkstra's algorithm using generalized edge costs. This
 
 ## Policy portfolios and matched comparison
 
-Five portfolios are evaluated: no new policy, transit priority, people-first streets, green plus proximity, and an integrated package. The experiment reuses the same origin–destination pairs, traveller profiles and random choice values across all portfolios inside each replicate. This matched design makes the modelled scenario-minus-baseline differences less sensitive to random population composition.
+Five portfolios are evaluated: no new policy, transit priority, people-first streets, green plus mixed use, and an integrated package. The experiment reuses the same origin–destination pairs, traveller profiles and random choice values across all portfolios inside each replicate. This matched design makes the modelled scenario-minus-baseline differences less sensitive to random population composition. Policies perturb illustrative mode-choice utilities only; they do not physically rebuild the street network, modify road capacities, relocate destinations, or simulate parcel-level land-use change.
 
-A simplified edge-occupancy term increases estimated car and motorized trip time on heavily reused directed edges. It is a congestion proxy, not a calibrated traffic-flow or queueing model.
+A simplified route-overlap term increases estimated car and motorized trip time on directed edges used by multiple sampled trips. This is an aggregate overlap proxy, not time-resolved vehicle occupancy, a calibrated traffic-flow or queueing model.
 
 ## Metrics
 
