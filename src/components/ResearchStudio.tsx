@@ -3,6 +3,8 @@ import type { MouseEvent, ReactNode } from 'react';
 import { Activity, ArrowDownToLine, BookmarkPlus, Building2, CloudDownload, Database, Footprints, Leaf, MapPinned, Play, Route, Save, Trash2, Trees, Users, X } from 'lucide-react';
 import type { CityState, ScenarioResult } from '../simulation/types';
 import { analyzeEnvironment } from '../geography/environment-model';
+import { buildSpatialEnvironment } from '../geography/spatial-environment';
+import type { SpatialEnvironmentView, SpatialLayerId } from '../geography/spatial-environment';
 import { fetchCityDataset, nearestStreetNode, shortestStreetRoute } from '../geography/openstreetmap';
 import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
 import { deleteProject, listProjects, saveProject } from '../workspace/projects';
@@ -23,48 +25,147 @@ function MetricTile({ label, value, suffix = '', icon }: { label: string; value:
   return <div className="research-metric"><span className="research-metric-icon">{icon}</span><span className="research-metric-label">{label}</span><strong>{value.toFixed(1)}<small>{suffix}</small></strong></div>;
 }
 
-function CityMap({ dataset, onRouteChange, route }: { dataset: GeoDataset; onRouteChange: (lat: number, lon: number) => void; route: string[] }) {
+type MapLayer = 'streets' | SpatialLayerId;
+
+const SPATIAL_LAYER_OPTIONS: { id: MapLayer; label: string; description: string; favorable: boolean }[] = [
+  { id: 'streets', label: 'STREETS', description: 'Mapped urban fabric', favorable: true },
+  { id: 'heat', label: 'HEAT', description: 'Relative heat-exposure index', favorable: false },
+  { id: 'noise', label: 'NOISE', description: 'Relative street-noise index', favorable: false },
+  { id: 'walkability', label: 'WALK', description: 'Street-level walkability index', favorable: true },
+  { id: 'canopy', label: 'CANOPY', description: 'Green proximity / canopy-support proxy', favorable: true },
+  { id: 'air', label: 'AIR', description: 'Relative air-quality proxy', favorable: true },
+  { id: 'runoff', label: 'RUNOFF', description: 'Relative runoff-pressure index', favorable: false },
+];
+
+function spatialColor(score: number, favorable: boolean) {
+  const value = favorable ? score : 100 - score;
+  if (value >= 68) return '#85b49a';
+  if (value >= 38) return '#d0b978';
+  return '#d47a5d';
+}
+
+function CityMap({
+  dataset, state, onRouteChange, route, layer, view,
+}: {
+  dataset: GeoDataset;
+  state: CityState;
+  onRouteChange: (lat: number, lon: number) => void;
+  route: string[];
+  layer: MapLayer;
+  view: SpatialEnvironmentView;
+}) {
   const points = useMemo(() => {
-    const b = dataset.bounds;
-    const x = (lon: number) => 28 + ((lon - b.west) / (b.east - b.west)) * 744;
-    const y = (lat: number) => 472 - ((lat - b.south) / (b.north - b.south)) * 444;
+    const bounds = dataset.bounds;
+    const x = (lon: number) => 28 + ((lon - bounds.west) / (bounds.east - bounds.west)) * 744;
+    const y = (lat: number) => 472 - ((lat - bounds.south) / (bounds.north - bounds.south)) * 444;
     return { x, y };
   }, [dataset]);
   const nodeMap = useMemo(() => new Map(dataset.nodes.map((node) => [node.id, node])), [dataset]);
+  const spatial = useMemo(
+    () => buildSpatialEnvironment(dataset, state),
+    [dataset, state.interventions, state.metrics.carShare],
+  );
   const routePoints = route.map((id) => nodeMap.get(id)).filter((node): node is NonNullable<typeof node> => Boolean(node));
-  const roadFeatures = dataset.features.filter((f) => f.kind === 'road').slice(0, 1900);
-  const polygons = dataset.features.filter((f) => (f.kind === 'green' || f.kind === 'building') && f.coordinates.length > 2).slice(0, 550);
-  const amenities = dataset.features.filter((f) => f.kind === 'amenity').slice(0, 400);
+  const roadFeatures = dataset.features.filter((feature) => feature.kind === 'road').slice(0, 2200);
+  const polygons = dataset.features.filter((feature) =>
+    (feature.kind === 'green' || feature.kind === 'building') && feature.coordinates.length > 2,
+  ).slice(0, 700);
+  const amenities = dataset.features.filter((feature) => feature.kind === 'amenity').slice(0, 500);
+  const layerMeta = SPATIAL_LAYER_OPTIONS.find((option) => option.id === layer);
   const selectPoint = (event: MouseEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const px = (event.clientX - rect.left) / rect.width;
     const py = (event.clientY - rect.top) / rect.height;
-    onRouteChange(dataset.bounds.north - py * (dataset.bounds.north - dataset.bounds.south), dataset.bounds.west + px * (dataset.bounds.east - dataset.bounds.west));
+    onRouteChange(
+      dataset.bounds.north - py * (dataset.bounds.north - dataset.bounds.south),
+      dataset.bounds.west + px * (dataset.bounds.east - dataset.bounds.west),
+    );
   };
-  return <svg className="osm-map" viewBox="0 0 800 500" role="img" aria-label={'OpenStreetMap street and land-use data for ' + dataset.place} onClick={selectPoint}>
-    <defs><pattern id="osm-grid" width="38" height="38" patternUnits="userSpaceOnUse"><path d="M 38 0 L 0 0 0 38" fill="none" stroke="rgba(198,217,189,.045)" strokeWidth="1" /></pattern></defs>
-    <rect width="800" height="500" fill="#101a16" /><rect width="800" height="500" fill="url(#osm-grid)" />
-    {polygons.map((feature) => <polygon key={feature.id} points={feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ')} fill={feature.kind === 'green' ? 'rgba(125,178,113,.30)' : 'rgba(152,169,153,.13)'} stroke={feature.kind === 'green' ? 'rgba(177,219,134,.55)' : 'rgba(200,216,200,.18)'} strokeWidth=".8" />)}
+
+  return <svg
+    className="osm-map"
+    viewBox="0 0 800 500"
+    role="img"
+    aria-label={'OpenStreetMap geometry and ' + (layerMeta?.description ?? 'street fabric') + ' for ' + dataset.place}
+    onClick={selectPoint}
+  >
+    <defs>
+      <pattern id="osm-grid" width="38" height="38" patternUnits="userSpaceOnUse">
+        <path d="M 38 0 L 0 0 0 38" fill="none" stroke="rgba(198,217,189,.045)" strokeWidth="1" />
+      </pattern>
+    </defs>
+    <rect width="800" height="500" fill="#101a16" />
+    <rect width="800" height="500" fill="url(#osm-grid)" />
+    {polygons.map((feature) => <polygon
+      key={feature.id}
+      points={feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ')}
+      fill={feature.kind === 'green' ? 'rgba(125,178,113,.30)' : 'rgba(152,169,153,.13)'}
+      stroke={feature.kind === 'green' ? 'rgba(177,219,134,.55)' : 'rgba(200,216,200,.18)'}
+      strokeWidth=".8"
+    />)}
     {roadFeatures.map((feature) => {
       const highway = feature.tags.highway ?? '';
       const major = ['motorway', 'trunk', 'primary', 'secondary'].includes(highway);
-      return <polyline key={feature.id} points={feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ')} fill="none" stroke={major ? '#d6d2ad' : '#85978b'} strokeOpacity={major ? '.82' : '.48'} strokeWidth={major ? 2.5 : 1.1} strokeLinecap="round" strokeLinejoin="round" />;
+      const reading = spatial.get(feature.id);
+      const score = layer === 'streets' || !reading
+        ? null
+        : reading[view][layer];
+      const stroke = score === null
+        ? (major ? '#d6d2ad' : '#85978b')
+        : spatialColor(score, layerMeta?.favorable ?? true);
+      const targeted = view === 'scenario' && state.interventions.length > 0 &&
+        (reading?.interventionStrength ?? 0) >= 0.4;
+      const coordinates = feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ');
+      return <g key={feature.id}>
+        <polyline
+          points={coordinates}
+          fill="none"
+          stroke={stroke}
+          strokeOpacity={score === null ? (major ? '.82' : '.48') : '.95'}
+          strokeWidth={major ? 2.7 : 1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {targeted && <polyline
+          points={coordinates}
+          fill="none"
+          stroke="#f1d7a7"
+          strokeOpacity=".88"
+          strokeWidth={major ? 4.3 : 3}
+          strokeDasharray="4 5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          pointerEvents="none"
+        />}
+      </g>;
     })}
-    {amenities.map((feature) => { const [lon, lat] = feature.coordinates[0]; return <circle key={feature.id} cx={points.x(lon)} cy={points.y(lat)} r="2.3" fill="#e8c887" opacity=".85" />; })}
-    {routePoints.length > 1 && <polyline points={routePoints.map((node) => points.x(node.lon) + ',' + points.y(node.lat)).join(' ')} fill="none" stroke="#d5ef79" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".92" />}
+    {amenities.map((feature) => {
+      const [lon, lat] = feature.coordinates[0];
+      return <circle key={feature.id} cx={points.x(lon)} cy={points.y(lat)} r="2.3" fill="#e8c887" opacity=".85" />;
+    })}
+    {routePoints.length > 1 && <polyline
+      points={routePoints.map((node) => points.x(node.lon) + ',' + points.y(node.lat)).join(' ')}
+      fill="none" stroke="#d5ef79" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".92"
+    />}
     {routePoints.length > 1 && <>
       <circle cx={points.x(routePoints[0].lon)} cy={points.y(routePoints[0].lat)} r="7" fill="#85d5b6" stroke="#101a16" strokeWidth="3" />
       <circle cx={points.x(routePoints[routePoints.length - 1].lon)} cy={points.y(routePoints[routePoints.length - 1].lat)} r="7" fill="#ff9b73" stroke="#101a16" strokeWidth="3" />
     </>}
-    <text x="18" y="24" fill="#a6b59f" fontSize="10" letterSpacing="1.5">OPENSTREETMAP · GEOMETRY VIEW</text>
-    <text x="782" y="484" textAnchor="end" fill="#899a8c" fontSize="9">CLICK TWICE TO SET ROUTE ENDPOINTS</text>
+    <text x="18" y="24" fill="#a6b59f" fontSize="10" letterSpacing="1.5">
+      {layer === 'streets' ? 'OPENSTREETMAP · GEOMETRY VIEW' : 'SPATIAL SCENARIO · ' + layer.toUpperCase() + ' INDEX'}
+    </text>
+    <text x="782" y="484" textAnchor="end" fill="#899a8c" fontSize="9">
+      CLICK TWICE TO SET ROUTE ENDPOINTS
+    </text>
   </svg>;
 }
-
 export function ResearchStudio({ state, onRestoreState }: Props) {
   const [placeQuery, setPlaceQuery] = useState('Toronto, Canada');
   const [dataset, setDataset] = useState<GeoDataset | null>(null);
   const [loadingMap, setLoadingMap] = useState(false);
+  const [mapProgress, setMapProgress] = useState('');
+  const [spatialLayer, setSpatialLayer] = useState<MapLayer>('streets');
+  const [spatialView, setSpatialView] = useState<SpatialEnvironmentView>('scenario');
   const [mapError, setMapError] = useState('');
   const [origin, setOrigin] = useState<string | null>(null);
   const [destination, setDestination] = useState<string | null>(null);
@@ -98,14 +199,21 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
   const environment = useMemo(() => dataset ? analyzeEnvironment(dataset, state) : null, [dataset, state.interventions, state.metrics.carShare]);
 
   const loadMap = async () => {
-    setLoadingMap(true); setMapError(''); setNotice(''); setOrigin(null); setDestination(null);
+    setLoadingMap(true); setMapError(''); setNotice('');
+    setMapProgress('Preparing the map request…');
     try {
-      const loaded = await fetchCityDataset(placeQuery);
+      const loaded = await fetchCityDataset(placeQuery, setMapProgress);
       setDataset(loaded);
-      setNotice('Loaded ' + loaded.stats.roads + ' road features and ' + loaded.stats.networkNodes.toLocaleString() + ' graph nodes from OpenStreetMap.');
+      setOrigin(null); setDestination(null);
+      setNotice('Imported ' + loaded.stats.roads + ' road ways, ' +
+        loaded.stats.networkNodes.toLocaleString() + ' network nodes and ' +
+        loaded.stats.greenSpaces + ' green areas from OpenStreetMap.');
     } catch (error) {
       setMapError(error instanceof Error ? error.message : 'Could not load geographic data.');
-    } finally { setLoadingMap(false); }
+      setMapProgress('');
+    } finally {
+      setLoadingMap(false);
+    }
   };
 
   const chooseRoutePoint = (lat: number, lon: number) => {
@@ -194,11 +302,26 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     <div className="research-grid">
       <section className="panel research-panel geo-panel">
         <div className="research-panel-head"><span className="research-head-icon"><MapPinned size={17} /></span><span><b>01 / Geographic ingestion</b><small>OPENSTREETMAP · LIVE PUBLIC DATA</small></span><span className="research-source-tag">OSM</span></div>
-        <div className="geo-search-row"><label className="sr-only" htmlFor="nexus-place">City or neighbourhood</label><input id="nexus-place" value={placeQuery} onChange={(event) => setPlaceQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void loadMap(); }} placeholder="City or neighbourhood" /><button onClick={() => void loadMap()} disabled={loadingMap || placeQuery.trim().length < 2}>{loadingMap ? 'Loading…' : 'Load map'}</button></div>
-        {mapError && <p className="research-error" role="alert">{mapError}</p>}
+        <div className="geo-search-row"><label className="sr-only" htmlFor="nexus-place">City or neighbourhood</label><input id="nexus-place" value={placeQuery} onChange={(event) => setPlaceQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void loadMap(); }} placeholder="City or neighbourhood" /><button onClick={() => void loadMap()} disabled={loadingMap || placeQuery.trim().length < 2}>{loadingMap ? 'Importing…' : 'Load map'}</button></div>
+        {loadingMap && <div className="map-import-progress" role="status" aria-live="polite"><span className="map-import-pulse" /><div><b>GEOGRAPHIC IMPORT</b><small>{mapProgress || 'Connecting to the data gateway…'}</small></div></div>}
+        {mapError && <div className="map-import-error" role="alert"><p>{mapError}</p><button onClick={() => void loadMap()} disabled={loadingMap}>Retry import</button></div>}
         {notice && <p className="research-notice" role="status">{notice}</p>}
         {dataset ? <>
-          <div className="osm-map-wrap"><CityMap dataset={dataset} onRouteChange={chooseRoutePoint} route={route} /></div>
+          <div className="spatial-map-tools">
+            <div className="spatial-layer-control"><span>MAP LAYER</span><div role="group" aria-label="Environmental map layer">
+              {SPATIAL_LAYER_OPTIONS.map((option) => <button key={option.id} className={spatialLayer === option.id ? 'active' : ''} aria-pressed={spatialLayer === option.id} onClick={() => setSpatialLayer(option.id)}>{option.label}</button>)}
+            </div></div>
+            <div className="spatial-view-control" role="group" aria-label="Environmental scenario comparison">
+              <button className={spatialView === 'baseline' ? 'active' : ''} aria-pressed={spatialView === 'baseline'} onClick={() => setSpatialView('baseline')}>BASELINE</button>
+              <button className={spatialView === 'scenario' ? 'active' : ''} aria-pressed={spatialView === 'scenario'} onClick={() => setSpatialView('scenario')}>POLICY PATH</button>
+            </div>
+          </div>
+          <div className="osm-map-wrap"><CityMap dataset={dataset} state={state} onRouteChange={chooseRoutePoint} route={route} layer={spatialLayer} view={spatialView} /></div>
+          {spatialLayer !== 'streets' && <div className="spatial-map-legend">
+            <span><b>{SPATIAL_LAYER_OPTIONS.find((option) => option.id === spatialLayer)?.description}</b><small>{spatialView === 'baseline' ? 'NO-NEW-POLICY REFERENCE' : 'ACTIVE POLICY SCENARIO'} · RELATIVE INDEX, NOT A PHYSICAL UNIT</small></span>
+            <div className="spatial-legend-scale"><i /><span>LOW</span><span>MEDIUM</span><span>HIGH</span></div>
+            {spatialView === 'scenario' && state.interventions.length > 0 && <small className="spatial-target-note">DASHED STREETS = POLICY-RESPONSIVE CANDIDATE CORRIDORS</small>}
+          </div>}
           <div className="geo-stats">
             <span><b>{dataset.stats.roads.toLocaleString()}</b><small>ROAD WAYS</small></span><span><b>{dataset.stats.buildings.toLocaleString()}</b><small>BUILDINGS</small></span>
             <span><b>{dataset.stats.greenSpaces.toLocaleString()}</b><small>GREEN AREAS</small></span><span><b>{dataset.stats.amenities.toLocaleString()}</b><small>AMENITIES</small></span>
