@@ -104,8 +104,9 @@ export function classifyServiceFeature(feature: Pick<GeoFeature, 'kind' | 'tags'
   const publicTransport = tags.public_transport;
 
   if (
-    hasAny(amenity, ['hospital', 'clinic', 'doctors', 'dentist', 'pharmacy', 'nursing_home', 'social_facility']) ||
+    hasAny(amenity, ['hospital', 'clinic', 'doctors', 'dentist', 'pharmacy', 'nursing_home']) ||
     hasAny(healthcare, ['hospital', 'clinic', 'doctor', 'dentist', 'pharmacy', 'centre', 'physiotherapist', 'midwife']) ||
+    hasAny(tags.social_facility, ['nursing_home', 'assisted_living', 'hospice']) ||
     healthcare === 'yes'
   ) return 'healthcare';
 
@@ -115,13 +116,13 @@ export function classifyServiceFeature(feature: Pick<GeoFeature, 'kind' | 'tags'
   ) return 'education';
 
   if (
-    hasAny(shop, ['supermarket', 'convenience', 'grocery', 'greengrocer', 'food', 'general']) ||
+    hasAny(shop, ['supermarket', 'convenience', 'grocery', 'greengrocer', 'food', 'general', 'butcher', 'bakery', 'deli', 'farm', 'seafood', 'frozen_food', 'fruit', 'vegetables']) ||
     hasAny(amenity, ['marketplace', 'food_court'])
   ) return 'groceries';
 
   if (
     hasAny(publicTransport, ['platform', 'stop_position', 'station', 'stop_area']) ||
-    hasAny(railway, ['station', 'halt', 'tram_stop', 'subway_entrance']) ||
+    hasAny(railway, ['station', 'halt', 'tram_stop', 'subway_entrance', 'platform']) ||
     tags.highway === 'bus_stop' ||
     amenity === 'bus_station'
   ) return 'transit';
@@ -133,7 +134,7 @@ export function classifyServiceFeature(feature: Pick<GeoFeature, 'kind' | 'tags'
   ) return 'parks';
 
   if (
-    hasAny(amenity, ['community_centre', 'social_centre', 'townhall', 'place_of_worship', 'post_office', 'arts_centre']) ||
+    hasAny(amenity, ['community_centre', 'social_centre', 'social_facility', 'townhall', 'place_of_worship', 'post_office', 'arts_centre']) ||
     hasAny(tags.office, ['government', 'association'])
   ) return 'community';
 
