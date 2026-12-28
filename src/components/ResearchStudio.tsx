@@ -166,7 +166,7 @@ function CityMap({
   return <svg
     className="osm-map"
     viewBox="0 0 800 500"
-    role="img"
+    role="group"
     aria-label={'OpenStreetMap geometry and ' + (layerMeta?.description ?? 'street fabric') + ' for ' + dataset.place}
     onClick={selectPoint}
   >
@@ -376,7 +376,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       const next = route[index + 1];
       return sum + (edges.get(id + '>' + next) ?? (routeMode === 'walk' ? edges.get(next + '>' + id) : undefined) ?? 0);
     }, 0);
-  }, [dataset, route]);
+  }, [dataset, route, routeMode]);
   const environment = useMemo(() => dataset ? analyzeEnvironment(dataset, state) : null, [dataset, state.interventions, state.metrics.carShare]);
 
   const loadMap = async () => {
@@ -425,7 +425,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     const project = projects.find((item) => item.id === selectedProject);
     if (!project) return;
     onRestoreState(project.state); setDataset(project.dataset); setExperimentResults(project.experiments);
-    setOrigin(null); setDestination(null); setProjectName(project.name);
+    setOrigin(null); setDestination(null); setSelectedAmenity(null); setMapZoom(1); setMapFocus(null); setProjectName(project.name);
     setNotice('Restored "' + project.name + '" from this browser.');
   };
 
@@ -567,7 +567,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
                 {accessibilityAnalysis.legacyPedestrianAccessFallback && <p className="accessibility-caveat">This saved extract predates pedestrian-access flags. Older links are treated as two-way pedestrian links unless they are motorways; re-import the area for current access-tag screening.</p>}
               </>;
             })()}
-            <p className="accessibility-method-note">Method: Dijkstra distances on the imported OSM street/footway graph; amenity and grid-cell snap offsets are included. Coverage is based on equal-area grid cells, not residents or population. OSM may omit entrances, sidewalks, crossings, gates, barriers, service hours and capacity; these outputs are exploratory accessibility indicators, not a complete pedestrian audit.</p>
+            <p className="accessibility-method-note">Method: Dijkstra distances on the imported OSM street/footway graph; amenity and grid-cell snap offsets are included. Coverage is based on a regular locally projected grid, not residents or population. OSM may omit entrances, sidewalks, crossings, gates, barriers, service hours and capacity; these outputs are exploratory accessibility indicators, not a complete pedestrian audit.</p>
           </section>
           <div className="geo-stats">
             <span><b>{dataset.stats.roads.toLocaleString()}</b><small>ROAD WAYS</small></span><span><b>{dataset.stats.buildings.toLocaleString()}</b><small>BUILDINGS</small></span>
