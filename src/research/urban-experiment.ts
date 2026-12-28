@@ -464,7 +464,6 @@ function evaluatePopulation(
   }
 
   const completed = population.trips.length - unreachable;
-  const successfulTimes = [...times];
   const metrics: NetworkMetrics = {
     meanTravelTimeMin: round(mean(times)),
     medianTravelTimeMin: round(median(times)),
