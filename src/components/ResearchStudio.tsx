@@ -95,7 +95,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     dataset.edges.forEach((edge) => edges.set(edge.from + '>' + edge.to, edge.distanceM));
     return route.slice(0, -1).reduce((sum, id, index) => sum + (edges.get(id + '>' + route[index + 1]) ?? 0), 0);
   }, [dataset, route]);
-  const environment = useMemo(() => dataset ? analyzeEnvironment(dataset, state) : null, [dataset, state.interventions]);
+  const environment = useMemo(() => dataset ? analyzeEnvironment(dataset, state) : null, [dataset, state.interventions, state.metrics.carShare]);
 
   const loadMap = async () => {
     setLoadingMap(true); setMapError(''); setNotice(''); setOrigin(null); setDestination(null);
@@ -210,16 +210,37 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       </section>
 
       <section className="panel research-panel env-panel">
-        <div className="research-panel-head"><span className="research-head-icon"><Leaf size={17} /></span><span><b>02 / Environmental systems</b><small>GEOMETRY-DERIVED INDICATORS</small></span></div>
+        <div className="research-panel-head"><span className="research-head-icon"><Leaf size={17} /></span><span><b>02 / Environmental systems</b><small>POLICY-RESPONSIVE ECOLOGICAL MODEL</small></span></div>
         {environment ? <>
+          <div className="env-path-heading"><span><small>ACTIVE POLICY PATH</small><b>{state.interventions.length ? state.interventions.map((item) => item.name).join(' · ') : 'Business as usual'}</b></span><em>{state.interventions.length} / 5 POLICIES</em></div>
           <div className="env-metrics">
-            <MetricTile label="URBAN HEAT EXPOSURE" value={environment.heatExposure} suffix="/100" icon={<Activity size={14} />} />
-            <MetricTile label="STREET NOISE EXPOSURE" value={environment.noiseExposure} suffix="/100" icon={<Activity size={14} />} />
-            <MetricTile label="WALKABILITY PROXY" value={environment.walkability} suffix="/100" icon={<Footprints size={14} />} />
+            <MetricTile label="HEAT EXPOSURE" value={environment.heatExposure} suffix="/100" icon={<Activity size={14} />} />
+            <MetricTile label="STREET NOISE" value={environment.noiseExposure} suffix="/100" icon={<Activity size={14} />} />
+            <MetricTile label="WALKABILITY" value={environment.walkability} suffix="/100" icon={<Footprints size={14} />} />
             <MetricTile label="CANOPY PROXY" value={environment.canopyProxy} suffix="/100" icon={<Trees size={14} />} />
+            <MetricTile label="AIR QUALITY" value={environment.airQualityProxy} suffix="/100" icon={<Leaf size={14} />} />
+            <MetricTile label="RUNOFF PRESSURE" value={environment.runoffPressure} suffix="/100" icon={<Activity size={14} />} />
           </div>
-          <div className="env-breakdown"><span><small>GREEN COVERAGE</small><b>{environment.greenCoverage}%</b></span><span><small>BUILDING COVERAGE</small><b>{environment.buildingCoverage}%</b></span><span><small>ROAD DENSITY</small><b>{environment.roadDensity} km/km²</b></span><span><small>AMENITY DENSITY</small><b>{environment.amenityDensity}/km²</b></span></div>
-          <div className="research-method-note"><Leaf size={14} /><p>These are comparative morphology proxies estimated from mapped geometry—not measured temperature, decibels, tree canopy surveys, or pollution observations. Active greenway and pedestrian policies shift the illustrative indices.</p></div>
+          <div className="env-response-list">
+            {([
+              { label: 'HEAT EXPOSURE', value: environment.heatExposure, delta: environment.change.heatExposure, inverse: true },
+              { label: 'STREET NOISE', value: environment.noiseExposure, delta: environment.change.noiseExposure, inverse: true },
+              { label: 'WALKABILITY', value: environment.walkability, delta: environment.change.walkability, inverse: false },
+              { label: 'CANOPY', value: environment.canopyProxy, delta: environment.change.canopyProxy, inverse: false },
+              { label: 'AIR QUALITY', value: environment.airQualityProxy, delta: environment.change.airQualityProxy, inverse: false },
+              { label: 'RUNOFF PRESSURE', value: environment.runoffPressure, delta: environment.change.runoffPressure, inverse: true },
+            ] as const).map((item) => {
+              const improved = item.inverse ? item.delta < 0 : item.delta > 0;
+              const deltaText = (item.delta > 0 ? '+' : '') + item.delta.toFixed(1);
+              return <div className="env-response-row" key={item.label}>
+                <span>{item.label}<small className={'env-delta ' + (item.delta === 0 ? 'is-neutral' : improved ? 'is-good' : 'is-bad')}>{deltaText} vs BASE</small></span>
+                <strong>{item.value.toFixed(1)}<small>/100</small></strong>
+                <div className="env-response-track"><i className={item.inverse ? 'is-adverse' : ''} style={{ width: item.value + '%' }} /></div>
+              </div>;
+            })}
+          </div>
+          <div className="env-breakdown"><span><small>GREEN COVERAGE · MAPPED</small><b>{environment.greenCoverage}%</b></span><span><small>BUILDING COVERAGE · MAPPED</small><b>{environment.buildingCoverage}%</b></span><span><small>ROAD DENSITY</small><b>{environment.roadDensity} km/km²</b></span><span><small>AMENITY DENSITY</small><b>{environment.amenityDensity}/km²</b></span></div>
+          <div className="research-method-note"><Leaf size={14} /><p>Mapped morphology stays fixed; the selected policy path changes modeled heat, noise, walkability, canopy, air-quality and runoff proxies. Coefficients are illustrative scenario assumptions—not simulated construction, measured conditions, or calibrated environmental forecasts.</p></div>
         </> : <div className="geo-empty compact-empty"><Trees size={24} /><b>Awaiting geographic data</b><span>Load an OSM extract to calculate local geometry indicators.</span></div>}
       </section>
 
