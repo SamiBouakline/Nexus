@@ -93,3 +93,26 @@ Each replicate fixes its generated population, origins, destinations and mode-ch
 The experiment varies three model assumptions one at a time: policy responsiveness, congestion penalty and assumed car speed. It stores replicate-level metrics, paired differences, sensitivity results, model settings and a fingerprint of the directed street graph. The accompanying research protocol is in docs/RESEARCH_PROTOCOL.md.
 
 The network model remains exploratory. Origins and destinations are sampled uniformly from routable OSM nodes, not weighted by population, jobs, housing or observed trip demand. Walking speed (4.5 km/h), transit speed (20 km/h), and private-vehicle speed (28 km/h) are assumptions. Transit trips reuse the motor-accessible street graph and do not represent actual transit routes, stops, headways or timetables. Policy portfolios perturb assumed mode-choice utilities; they do not rebuild streets, alter capacity, relocate destinations, or model parcel-level land use. The aggregate route-overlap penalty is not a calibrated traffic-flow model. Results are not measured journey times, causal effects, or municipal policy forecasts.
+
+
+## Street-level environmental allocation
+
+The imported-city map can display relative indices for heat exposure, street noise, walkability, canopy support, air quality and runoff pressure. The spatial layer is separate from the aggregate morphology summary above.
+
+For each mapped OSM road way, NEXUS takes a representative midpoint and computes distance-weighted proximity to:
+- green-space way centroids (300 m influence radius),
+- building way centroids (150 m influence radius),
+- amenity feature centroids (240 m influence radius).
+
+The baseline indices combine those proximity scores with a deterministic road-hierarchy score and, where relevant, pedestrian-oriented OSM highway classes. The model does not infer physical temperature, decibels, pollutant concentration, tree canopy area, rainfall, impervious-surface fraction or measured walkability from those indices.
+
+Policy effects are allocated to different street contexts:
+- **Green network:** stronger near mapped green spaces and amenity clusters; it changes the relative heat, canopy-support and runoff indices.
+- **Pedestrian core:** stronger on lower-hierarchy streets near amenities; it changes walkability and the relative noise, heat and runoff indices.
+- **Transit priority:** allocated as a corridor proxy using road hierarchy and nearby amenity context. It is not based on a real transit line or stop.
+- **Mixed use:** allocated by proximity to mapped amenities.
+- **Congestion pricing:** allocated by road hierarchy as a broad main-road response proxy.
+
+The dashed candidate corridors on the map indicate street ways to which an active policy has non-trivial model influence. They are not construction plans, selected engineering projects, or proof of implementation. The baseline view holds the mapped geometry fixed and removes the additional policy response; the policy-path view applies the configured coefficients to those same street ways.
+
+These spatial layers are exploratory scenario indices. The source geometry is real OpenStreetMap data, but demand, policy-response coefficients and environmental effects are assumptions. No causal inference or real-world forecast should be drawn from them. A future calibrated version would need authoritative tree-canopy/land-cover data, building footprints with appropriate coverage, population and land-use denominators, transit routes, traffic observations, air/noise monitors and weather/hydrology inputs.
