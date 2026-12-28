@@ -6,17 +6,18 @@
 
 ## Research capabilities
 
-- **Real geographic ingestion.** Search a city or neighbourhood using Nominatim, then import nearby OSM street ways, building footprints, green-space polygons and amenity points using Overpass. Map the geometry and export a GeoJSON extract.
+- **Resilient real geographic ingestion.** Search a city or neighbourhood through a same-origin Vercel geocoding endpoint, then import nearby OSM street ways, building footprints, green-space polygons and amenity points through a validated Overpass gateway. The gateway has provider failover, bounded timeouts, CDN/browser caching, structured errors and configurable upstream endpoints. Map the geometry and export a GeoJSON extract.
 - **Street-network routing.** Convert shared OSM road geometry into a directed weighted graph. Select two locations on the map and calculate routes with walking-oriented, driving-oriented or balanced weighting using Dijkstra's algorithm. Routes are geometry-based, not live ETAs.
 - **Heterogeneous agents.** Each synthetic trip receives a deterministic traveller profile (commuter, care, visitor or delivery), with different car preference, transit affinity, walk tolerance, cost sensitivity, schedule flexibility and accessibility-related needs. Policy utility changes influence mode choice.
-- **Environmental systems.** Derive green/building coverage, street density and amenity density from mapped geometry. Display relative heat-exposure, street-noise, walkability and canopy proxies with explicit boundaries; these are not sensor measurements.
+- **Spatial environmental systems.** Derive green/building coverage, street density and amenity density from mapped geometry. Select street-level heat, noise, walkability, canopy-support, air-quality and runoff-pressure layers, then compare a no-new-policy reference with the active policy path. Spatial indices are allocated per mapped street way using road hierarchy and proximity to OSM green, building and amenity features; they are illustrative proxies, not sensor measurements or mapped construction.
 - **Synthetic and real-network experiments.** Keep Meridian as a controlled sandbox, or run replicated trip experiments directly on an imported OpenStreetMap street graph. Network studies use heterogeneous travellers, directed mode-specific Dijkstra routing, aggregate route-overlap congestion penalties, matched policy portfolios, four spatial origin zones, sensitivity sweeps, and JSON / Markdown / CSV research exports.
 - **Local research workspaces.** Save and restore named projects containing simulation state, imported city geometry and experiment results in browser IndexedDB. Projects persist in the same browser profile and can be deleted.
 
 ## Engineering
 
 - React 18 + TypeScript + Vite 6
-- HTML Canvas 2D synthetic city atlas and SVG renderer for imported OSM geometry
+- HTML Canvas 2D synthetic city atlas and SVG renderer for imported OSM geometry and policy-responsive street overlays
+- Same-origin Vercel API routes for geocoding and Overpass data, with provider failover and cache-aware responses
 - Deterministic seeded simulation and immutable state transitions
 - Heterogeneous agent mode-choice utility model
 - OpenStreetMap Nominatim + Overpass public endpoints
@@ -46,7 +47,7 @@ The build performs strict TypeScript checking before Vite creates the production
 
 ## Data and attribution
 
-Geographic extracts are requested only after the user starts a search. NEXUS displays OpenStreetMap attribution and links to its copyright information. Public map services may throttle requests or be unavailable. Respect the OpenStreetMap copyright and attribution requirements and the Nominatim usage policy.
+Geographic extracts are requested only after the user starts a search. NEXUS displays OpenStreetMap attribution and links to its copyright information. Public map services may throttle requests or be unavailable; caching and failover improve resilience but do not provide an availability guarantee. The public Nominatim service is subject to an absolute maximum of one request per second per application and requires an identifying User-Agent/Referer. Keep geocoding user-triggered and cached, and configure a suitable alternate provider if NEXUS usage grows. Respect the OpenStreetMap copyright, ODbL attribution requirements, Nominatim usage policy and Overpass service guidance.
 
 ## Deployment
 
@@ -54,6 +55,6 @@ Import SamiBouakline/Nexus into Vercel. The included vercel.json configures npm 
 
 ## Boundaries
 
-The synthetic Meridian engine is still a sandbox model. Its grid, initial population, business dynamics, policy response coefficients and indicators are not calibrated to a real city. OpenStreetMap routes do not contain live congestion or complete transit schedules. Environmental scores are comparative morphology proxies, not measured outcomes. Network experiments use real mapped street geometry, but synthetic travellers are sampled uniformly from street nodes and policy portfolios only perturb assumed mode-choice utilities. Route-overlap, travel speeds and behaviour are simplified assumptions; the transit mode does not use actual transit routes or schedules. Outputs are not calibrated forecasts or measured travel times. Workspace storage is browser-local; cloud accounts and collaboration are not configured.
+The synthetic Meridian engine is still a sandbox model. Its grid, initial population, business dynamics, policy response coefficients and indicators are not calibrated to a real city. OpenStreetMap routes do not contain live congestion or complete transit schedules. Environmental scores are comparative morphology proxies, not measured outcomes. The street overlays use per-way distance-weighted allocation and illustrative policy coefficients; the dashed candidate corridors are not proposed engineering designs or proof of a planned intervention. Network experiments use real mapped street geometry, but synthetic travellers are sampled uniformly from street nodes and policy portfolios only perturb assumed mode-choice utilities. Route-overlap, travel speeds and behaviour are simplified assumptions; the transit mode does not use actual transit routes or schedules. Outputs are not calibrated forecasts or measured travel times. Workspace storage is browser-local; cloud accounts and collaboration are not configured.
 
 See docs/MODEL.md for model equations and assumptions, docs/RESEARCH_PROTOCOL.md for the real-network experimental design, and docs/ARCHITECTURE.md for system boundaries.
