@@ -87,6 +87,7 @@ export interface NetworkExperimentReport {
     replicates: number;
     agentsPerReplicate: number;
     baseSeed: number;
+    replicateSeeds: number[];
     policyResponse: number;
     congestionResponse: number;
     assumedCarSpeedKph: number;
@@ -357,9 +358,14 @@ function makePopulation(
     let walkPath: RoutePath | null = null;
     let roadPath: RoutePath | null = null;
     for (let attempt = 0; attempt < 24; attempt += 1) {
+      walkPath = null;
+      roadPath = null;
       if (origin.id === destination.id) {
-        destination = nodes[Math.floor(random() * nodes.length)];
-        continue;
+        if (attempt < 23) {
+          destination = nodes[Math.floor(random() * nodes.length)];
+          continue;
+        }
+        break;
       }
       walkPath = shortestPath(walkGraph, origin.id, destination.id);
       roadPath = shortestPath(roadGraph, origin.id, destination.id);
@@ -628,6 +634,7 @@ export function runUrbanNetworkExperiment(
       replicates: options.replicates,
       agentsPerReplicate: options.agentsPerReplicate,
       baseSeed: options.baseSeed,
+      replicateSeeds: populations.map((population) => population.seed),
       ...DEFAULT_SETTINGS,
     },
     methodology: [
@@ -660,6 +667,7 @@ export function formatUrbanReportMarkdown(report: NetworkExperimentReport): stri
     '- OSM extract loaded: ' + report.dataset.loadedAt,
     '- Network: ' + report.dataset.counts.networkNodes + ' nodes · ' + report.dataset.counts.networkEdges + ' directed edges · ' + report.dataset.counts.roads + ' mapped road ways',
     '- Replicates: ' + report.settings.replicates + ' · agents per replicate: ' + report.settings.agentsPerReplicate + ' · base seed: ' + report.settings.baseSeed,
+    '- Replicate seeds: ' + report.settings.replicateSeeds.join(', '),
     '',
     '## Scenario comparison',
     '',
