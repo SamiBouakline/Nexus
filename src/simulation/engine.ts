@@ -31,7 +31,6 @@ export const SCENARIOS: Scenario[] = [
 ];
 
 const sectors: Business['sector'][] = ['retail', 'office', 'food', 'service'];
-const purposes: VehicleAgent['purpose'][] = ['work', 'shopping', 'leisure'];
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
