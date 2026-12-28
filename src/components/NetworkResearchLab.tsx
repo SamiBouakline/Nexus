@@ -178,6 +178,7 @@ export function NetworkResearchLab({ dataset }: Props) {
       <span>PAIRED COUNTERFACTUALS</span>
       <span>PARAMETER SENSITIVITY</span>
     </div>
+    <p className="network-model-boundary">MODEL BOUNDARY / Travellers and trip demand are synthetic and sampled uniformly from mapped street nodes. Policy portfolios change assumed mode-choice behaviour; this version does not rebuild streets, model population density, or ingest real transit schedules or observed traffic.</p>
 
     {report ? <>
       <div className="network-report-head">
