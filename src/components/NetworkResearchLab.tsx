@@ -57,6 +57,7 @@ export function NetworkResearchLab({ dataset }: Props) {
   const [replicates, setReplicates] = useState(8);
   const [agents, setAgents] = useState(40);
   const [baseSeed, setBaseSeed] = useState('20261227');
+  const [demandSamplingModel, setDemandSamplingModel] = useState<'uniform' | 'built-form-proxy'>('built-form-proxy');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState<NetworkExperimentReport | null>(null);
@@ -102,6 +103,7 @@ export function NetworkResearchLab({ dataset }: Props) {
       replicates,
       agentsPerReplicate: agents,
       baseSeed: seed,
+      demandSamplingModel,
     };
     worker.postMessage({ type: 'run-network-study', dataset, options });
   };
@@ -161,6 +163,12 @@ export function NetworkResearchLab({ dataset }: Props) {
             <option value={96}>96 travellers</option>
           </select>
         </label>
+        <label>DEMAND SAMPLING
+          <select value={demandSamplingModel} onChange={(event) => setDemandSamplingModel(event.target.value as 'uniform' | 'built-form-proxy')}>
+            <option value="built-form-proxy">Built-form activity proxy</option>
+            <option value="uniform">Uniform baseline</option>
+          </select>
+        </label>
         <label>REPRODUCIBILITY SEED
           <input value={baseSeed} inputMode="numeric" onChange={(event) => setBaseSeed(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} />
         </label>
@@ -178,7 +186,7 @@ export function NetworkResearchLab({ dataset }: Props) {
       <span>PAIRED COUNTERFACTUALS</span>
       <span>PARAMETER SENSITIVITY</span>
     </div>
-    <p className="network-model-boundary">MODEL BOUNDARY / Travellers and trip demand are synthetic and sampled uniformly from mapped street nodes. Policy portfolios change assumed mode-choice behaviour; this version does not rebuild streets, model population density, or ingest real transit schedules or observed traffic.</p>
+    <p className="network-model-boundary">MODEL BOUNDARY / Travellers remain synthetic. The built-form option weights trip origins and destinations using nearby OSM building and amenity density; it is an activity proxy, not population or observed travel demand. Uniform sampling is retained as a baseline. Policy portfolios change assumed mode-choice behaviour; this version does not rebuild streets, or ingest GTFS schedules or observed traffic.</p>
 
     {report ? <>
       <div className="network-report-head">
