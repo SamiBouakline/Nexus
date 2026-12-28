@@ -100,8 +100,10 @@ function csvRows(input: string): string[][] {
       else cell += char;
     } else if (char === '"' && cell.length === 0) quoted = true;
     else if (char === ',') { row.push(cell); cell = ''; }
-    else if (char === '\n' || char === '\r') {
-      if (char === '\r' && text[i + 1] === '\n') i += 1;
+    else if (char === '
+' || char === '\r') {
+      if (char === '\r' && text[i + 1] === '
+') i += 1;
       row.push(cell); cell = '';
       if (row.some((value) => value.trim() !== '')) rows.push(row);
       row = [];
@@ -279,7 +281,8 @@ export function compareFacilityInventory(
     buckets.set(key, bucket);
   }
 
-  const osmIndexById = new Map(osmFacilities.map((item, index) => [item.id, index]));\n  const candidates: { referenceIndex: number; osmIndex: number; distanceM: number; category: ValidationCategory }[] = [];
+  const osmIndexById = new Map(osmFacilities.map((item, index) => [item.id, index]));
+  const candidates: { referenceIndex: number; osmIndex: number; distanceM: number; category: ValidationCategory }[] = [];
   inAreaReferences.forEach((reference, referenceIndex) => {
     const point = project(reference, dataset.center);
     const bx = Math.floor(point.x / cellSize);
