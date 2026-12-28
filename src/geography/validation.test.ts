@@ -157,7 +157,7 @@ describe('facility inventory validation', () => {
 describe('observed walking-time validation', () => {
   it('calculates MAE, RMSE, signed bias and correlation from independent observations', () => {
     const references = parseAccessObservationCsv(
-      'id,latitude,longitude,category,observed_minutes\\nO-1,43,-79,groceries,3\\nO-2,43,-78.999,groceries,7\\nO-3,43,-78.998,groceries,11',
+      'id,latitude,longitude,category,observed_minutes\nO-1,43,-79,groceries,3\nO-2,43,-78.999,groceries,7\nO-3,43,-78.998,groceries,11',
     ).records;
     const result = compareAccessObservations(accessAnalysis, references, 75);
     expect(result.matched).toBe(3);
