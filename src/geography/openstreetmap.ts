@@ -49,6 +49,44 @@ interface OverpassResponse { elements: OSMElement[] }
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const pointId = (lat: number, lon: number) => lat.toFixed(6) + ':' + lon.toFixed(6);
 
+/** Approximate representative location for a point, line or closed OSM polygon. */
+export function representativePoint(feature: Pick<GeoFeature, 'coordinates'>): { lat: number; lon: number } | null {
+  const coordinates = feature.coordinates;
+  if (!coordinates.length) return null;
+
+  if (coordinates.length >= 4) {
+    const first = coordinates[0];
+    const last = coordinates[coordinates.length - 1];
+    const isClosedRing = Math.abs(first[0] - last[0]) < 1e-8 && Math.abs(first[1] - last[1]) < 1e-8;
+    if (isClosedRing) {
+      let twiceArea = 0;
+      let centroidLon = 0;
+      let centroidLat = 0;
+      for (let index = 0; index < coordinates.length - 1; index += 1) {
+        const [lon1, lat1] = coordinates[index];
+        const [lon2, lat2] = coordinates[index + 1];
+        const cross = lon1 * lat2 - lon2 * lat1;
+        twiceArea += cross;
+        centroidLon += (lon1 + lon2) * cross;
+        centroidLat += (lat1 + lat2) * cross;
+      }
+      if (Math.abs(twiceArea) > 1e-12) {
+        const lon = centroidLon / (3 * twiceArea);
+        const lat = centroidLat / (3 * twiceArea);
+        if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
+      }
+    }
+  }
+
+  const points = coordinates.length > 1 &&
+    Math.abs(coordinates[0][0] - coordinates[coordinates.length - 1][0]) < 1e-8 &&
+    Math.abs(coordinates[0][1] - coordinates[coordinates.length - 1][1]) < 1e-8
+    ? coordinates.slice(0, -1)
+    : coordinates;
+  const total = points.reduce((sum, point) => ({ lon: sum.lon + point[0], lat: sum.lat + point[1] }), { lon: 0, lat: 0 });
+  return { lat: total.lat / points.length, lon: total.lon / points.length };
+}
+
 function distanceMeters(a: StreetNode, b: StreetNode): number {
   const radians = Math.PI / 180;
   const dLat = (b.lat - a.lat) * radians;
