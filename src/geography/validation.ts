@@ -267,7 +267,7 @@ export function compareFacilityInventory(
     const point = representativePoint(feature);
     if (!category || !point || !insideBounds(dataset, point)) return [];
     const projected = project(point, dataset.center);
-    return [{ id: feature.id, category, ...projected }];
+    return [{ id: feature.id, category, ...projected, lat: point.lat, lon: point.lon }];
   });
 
   const cellSize = toleranceM;
@@ -310,10 +310,10 @@ export function compareFacilityInventory(
       referenceId: inAreaReferences[candidate.referenceIndex].id,
       osmId: osmFacilities[candidate.osmIndex].id,
       category: candidate.category,
-      distanceM: haversineMeters(inAreaReferences[candidate.referenceIndex], (() => {
-        const original = dataset.features.find((feature) => feature.id === osmFacilities[candidate.osmIndex].id)!;
-        return representativePoint(original)!;
-      })()),
+      distanceM: haversineMeters(inAreaReferences[candidate.referenceIndex], {
+        lat: osmFacilities[candidate.osmIndex].lat,
+        lon: osmFacilities[candidate.osmIndex].lon,
+      }),
     });
   }
 
