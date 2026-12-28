@@ -23,7 +23,6 @@ export interface ReferenceImportResult {
   warnings: string[];
 }
 
-const CATEGORIES: ValidationCategory[] = ['education', 'healthcare', 'groceries', 'parks', 'transit', 'community'];
 const MAX_RECORDS = 10_000;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
@@ -33,12 +32,12 @@ function textValue(value: unknown): string {
 
 function categoryFrom(value: unknown, fallback: ValidationCategory): ValidationCategory {
   const normalized = textValue(value).toLowerCase().replace(/[_-]+/g, ' ');
-  if (/park|garden|green space|playground|recreation|open space/.test(normalized)) return 'parks';
+  if (/community|civic|recreation centre|recreation center|community centre|community center/.test(normalized)) return 'community';
+  if (/park|garden|green space|playground|open space/.test(normalized)) return 'parks';
   if (/school|university|college|kindergarten|library|education/.test(normalized)) return 'education';
   if (/hospital|clinic|health|doctor|pharmacy|medical|dentist/.test(normalized)) return 'healthcare';
   if (/grocery|supermarket|food store|convenience/.test(normalized)) return 'groceries';
   if (/transit|station|bus stop|subway|rail|transport/.test(normalized)) return 'transit';
-  if (/community|civic|recreation centre|community centre/.test(normalized)) return 'community';
   return fallback;
 }
 
@@ -85,23 +84,6 @@ function ringCentroid(ring: Position[]): Position {
     return [points.reduce((sum, p) => sum + p[0], 0) / points.length, points.reduce((sum, p) => sum + p[1], 0) / points.length];
   }
   return [x / (3 * areaTwice), y / (3 * areaTwice)];
-}
-
-function pointInRing(point: Position, ring: Position[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const a = ring[i];
-    const b = ring[j];
-    const crosses = ((a[1] > point[1]) !== (b[1] > point[1])) &&
-      point[0] < ((b[0] - a[0]) * (point[1] - a[1])) / ((b[1] - a[1]) || Number.EPSILON) + a[0];
-    if (crosses) inside = !inside;
-  }
-  return inside;
-}
-
-function pointInPolygon(point: Position, polygon: PolygonCoordinates): boolean {
-  if (!polygon.length || !pointInRing(point, polygon[0])) return false;
-  return !polygon.slice(1).some((hole) => pointInRing(point, hole));
 }
 
 function safeCollection(input: unknown): GeoJsonFeature[] {
