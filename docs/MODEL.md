@@ -74,9 +74,11 @@ The imported extract is a separate geographic evidence layer. It does not automa
 
 Each synthetic trip now receives a deterministic behavioural profile: commuter, care-related, visitor, or delivery-oriented. Profiles vary in car preference, transit affinity, walking tolerance, cost sensitivity, schedule flexibility, and an accessibility-related constraint. A softmax-style utility choice converts those preferences into a mode. Congestion delay is moderated by schedule flexibility, and walking speed is lower for profiles with an accessibility need. These are designed heterogeneity controls, not demographic estimates or empirically fitted behaviour.
 
-## Environmental morphology proxies
+## Environmental morphology and policy-response model
 
-When an OSM extract is loaded, NEXUS calculates green and building coverage, street-network density, and amenity density, then combines them into relative heat-exposure, street-noise, walkability, and canopy proxy indices. Policy interventions can shift selected proxy scores to illustrate direction-of-change assumptions. These are not measured environmental conditions, sensor readings, decibel values, canopy inventories, or pollution-dispersion outputs.
+When an OSM extract is loaded, NEXUS calculates a fixed geographic baseline from mapped green and building polygon area, street-network density, amenity density, and mapped pedestrian-way share. The environmental panel then applies explicit policy-response coefficients to that baseline and the live synthetic mobility state. It reports heat exposure, street noise, walkability, canopy, air-quality, and runoff-pressure indices, with deltas against a no-new-policy reference. For example, connected greenways reduce the modeled heat and runoff indices and increase canopy; pedestrian priority and congestion pricing reduce modeled noise pressure; mixed-use and pedestrian policies increase walkability; and transit and pricing policies reduce the modeled car-activity contribution to noise and air quality.
+
+These are transparent, illustrative scenario responses—not spatially resolved tree planting, construction, land-cover change, pollution dispersion, measured temperature, decibel values, canopy inventories, or calibrated environmental forecasts. The imported OSM geometry does not mutate when a policy is selected. The baseline geography is fixed while the policy-response layer changes.
 
 ## Reproducibility and local research workspaces
 
