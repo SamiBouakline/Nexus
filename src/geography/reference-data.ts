@@ -25,6 +25,7 @@ export interface ReferenceImportResult {
 
 const MAX_RECORDS = 10_000;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_RING_VERTICES = 100_000;
 
 function textValue(value: unknown): string {
   return value === null || value === undefined ? '' : String(value).trim();
@@ -34,7 +35,7 @@ function categoryFrom(value: unknown, fallback: ValidationCategory): ValidationC
   const normalized = textValue(value).toLowerCase().replace(/[_-]+/g, ' ');
   if (/community|civic|recreation centre|recreation center|community centre|community center/.test(normalized)) return 'community';
   if (/park|garden|green space|playground|open space/.test(normalized)) return 'parks';
-  if (/school|university|college|kindergarten|library|education/.test(normalized)) return 'education';
+  if (/education|school|university|college|kindergarten|library/.test(normalized)) return 'education';
   if (/hospital|clinic|health|doctor|pharmacy|medical|dentist/.test(normalized)) return 'healthcare';
   if (/grocery|supermarket|food store|convenience/.test(normalized)) return 'groceries';
   if (/transit|station|bus stop|subway|rail|transport/.test(normalized)) return 'transit';
@@ -62,6 +63,7 @@ function validatePosition(value: unknown, label: string): Position {
 
 function cleanRing(value: unknown, label: string): Position[] {
   if (!Array.isArray(value) || value.length < 4) throw new Error(label + ': polygon rings need at least four positions.');
+  if (value.length > MAX_RING_VERTICES) throw new Error(label + ': polygon ring exceeds the 100,000-vertex safety limit.');
   const ring = value.map((position, index) => validatePosition(position, label + ' position ' + (index + 1)));
   const first = ring[0];
   const last = ring[ring.length - 1];
@@ -106,6 +108,7 @@ export function parseReferenceGeoJson(input: unknown, fallbackCategory: Validati
   if (features.length > MAX_RECORDS) throw new Error('This file contains more than ' + MAX_RECORDS.toLocaleString() + ' features. Clip it to the study area and retry.');
   const records: FacilityReferenceRecord[] = [];
   const warnings: string[] = [];
+  let fallbackCategoryCount = 0;
   const geometryCounts = { points: 0, multipoints: 0, polygons: 0, multipolygons: 0 };
 
   features.forEach((feature, featureIndex) => {
@@ -113,7 +116,13 @@ export function parseReferenceGeoJson(input: unknown, fallbackCategory: Validati
     if (!geometry || !geometry.type) { warnings.push('Feature ' + (featureIndex + 1) + ' has no geometry and was skipped.'); return; }
     const properties = feature.properties && typeof feature.properties === 'object' ? feature.properties : {};
     const rawCategory = propertyValue(properties, ['category', 'service_category', 'facility_type', 'asset_type', 'type', 'amenity', 'leisure', 'landuse', 'classification']);
-    const category = categoryFrom(rawCategory, fallbackCategory);
+    const inferredCategory = categoryFrom(rawCategory, fallbackCategory);
+    const categoryWasMapped = !!rawCategory && (
+      ['education', 'healthcare', 'groceries', 'parks', 'transit', 'community'].includes(textValue(rawCategory).toLowerCase()) ||
+      /park|garden|green space|playground|open space|community|civic|recreation centre|recreation center|community centre|community center|school|university|college|kindergarten|library|education|hospital|clinic|health|doctor|pharmacy|medical|dentist|grocery|supermarket|food store|convenience|transit|station|bus stop|subway|rail|transport/i.test(textValue(rawCategory))
+    );
+    if (!categoryWasMapped) fallbackCategoryCount += 1;
+    const category = inferredCategory;
     const idValue = feature.id ?? propertyValue(properties, ['id', 'fid', 'objectid', 'facility_id', 'asset_id']);
     const name = textValue(propertyValue(properties, ['name', 'asset_name', 'facility_name', 'park_name', 'site_name', 'label']));
     const baseId = textValue(idValue) || 'reference-' + (featureIndex + 1);
@@ -154,7 +163,9 @@ export function parseReferenceGeoJson(input: unknown, fallbackCategory: Validati
   });
 
   if (!records.length) throw new Error('No usable point or polygon facilities were found. Check geometry types and coordinates.');
-  if (warnings.length) warnings.push('Unmapped categories use the selected fallback category (' + fallbackCategory + '). Review the source schema before interpreting the results.');
+  if (fallbackCategoryCount > 0) {
+    warnings.push(fallbackCategoryCount.toLocaleString() + ' feature(s) had no recognized category value and were assigned to the selected fallback (' + fallbackCategory + '). Review these records before interpreting agreement.');
+  }
   return { records, featureCount: features.length, geometryCounts, warnings };
 }
 
