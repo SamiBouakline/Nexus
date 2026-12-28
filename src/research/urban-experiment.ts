@@ -783,15 +783,19 @@ export function formatUrbanReportMarkdown(report: NetworkExperimentReport): stri
     '- OSM extract loaded: ' + report.dataset.loadedAt,
     '- Network: ' + report.dataset.counts.networkNodes + ' nodes · ' + report.dataset.counts.networkEdges + ' directed edges · ' + report.dataset.counts.roads + ' mapped road ways',
     '- Replicates: ' + report.settings.replicates + ' · agents per replicate: ' + report.settings.agentsPerReplicate + ' · base seed: ' + report.settings.baseSeed,
+    '- Demand sampling: ' + report.settings.demandSamplingModel + ' · OSM building/amenity features available: ' + report.settings.demandFeaturesUsed,
     '- Replicate seeds: ' + report.settings.replicateSeeds.join(', '),
     '',
     '## Scenario comparison',
     '',
-    '| Policy portfolio | Mean trip time (min) | Walking (%) | Transit (%) | Car (%) | Unrouted (%) |',
+    '| Policy portfolio | Mean trip time (min) · SD · 95% CI | Walking (%) | Transit (%) | Car (%) | Unrouted (%) |',
     '|---|---:|---:|---:|---:|---:|',
   ];
   for (const scenario of report.scenarios) {
-    lines.push('| ' + scenario.name + ' | ' + formatMetric(scenario.metrics.meanTravelTimeMin.mean) + ' ± ' + formatMetric(scenario.metrics.meanTravelTimeMin.standardDeviation) +
+    const time = scenario.metrics.meanTravelTimeMin;
+    const ci = time.confidenceInterval95;
+    const interval = ci ? '[' + formatMetric(ci.lower) + ', ' + formatMetric(ci.upper) + ']' : 'n/a';
+    lines.push('| ' + scenario.name + ' | ' + formatMetric(time.mean) + ' ± ' + formatMetric(time.standardDeviation) + ' · ' + interval +
       ' | ' + formatMetric(scenario.metrics.walkingSharePct.mean) + ' | ' + formatMetric(scenario.metrics.transitSharePct.mean) +
       ' | ' + formatMetric(scenario.metrics.carSharePct.mean) + ' | ' + formatMetric(scenario.metrics.unroutedSharePct.mean) + ' |');
   }
@@ -802,8 +806,9 @@ export function formatUrbanReportMarkdown(report: NetworkExperimentReport): stri
     const time = item.deltas.meanTravelTimeMin;
     const car = item.deltas.carSharePct;
     const walk = item.deltas.walkingSharePct;
-    const ci = 1.96 * time.standardDeviation / Math.sqrt(Math.max(1, report.settings.replicates));
-    lines.push('| ' + item.scenarioName + ' | ' + formatMetric(time.mean) + ' [' + formatMetric(time.mean - ci) + ', ' + formatMetric(time.mean + ci) + '] | ' +
+    const ci = time.confidenceInterval95;
+    const interval = ci ? '[' + formatMetric(ci.lower) + ', ' + formatMetric(ci.upper) + ']' : 'n/a';
+    lines.push('| ' + item.scenarioName + ' | ' + formatMetric(time.mean) + ' ' + interval + ' | ' +
       formatMetric(car.mean) + ' | ' + formatMetric(walk.mean) + ' |');
   }
   lines.push('', '## Sensitivity analysis', '', '| Parameter | Low | Nominal | High | Trip time at low / nominal / high (min) |');
@@ -816,18 +821,26 @@ export function formatUrbanReportMarkdown(report: NetworkExperimentReport): stri
   lines.push('', '## Spatial differentiation', '', 'The experiment assigns trips to four origin quadrants (north-west, north-east, south-west, south-east). Per-scenario zone summaries are included in the JSON report.');
   lines.push('', '## Method and limitations', '');
   for (const note of report.methodology) lines.push('- ' + note);
-  lines.push('', '## Reproducibility', '', 'Re-run with the same OSM extract (fingerprint above), replicate count, agent count and base seed. The network geometry itself is part of the experiment input and should be archived with the accompanying GeoJSON export.', '', report.dataset.attribution);
+  lines.push('', '## Reproducibility', '', 'Re-run with the same OSM extract (fingerprint above), demand sampling mode, replicate count, agent count and base seed. The network geometry and feature tags are part of the experiment input and should be archived with the accompanying GeoJSON export. All 95% intervals are conditional on the synthetic model and sampled replicates, not on real-world city outcomes.', '', report.dataset.attribution);
   return lines.join('\n');
 }
 
 export function formatUrbanReportCsv(report: NetworkExperimentReport): string {
   const rows = [
-    ['scenario', 'replicates', ...METRIC_KEYS.flatMap((key) => [key + '_mean', key + '_sd'])].join(','),
+    ['scenario', 'replicates', 'demand_sampling_model', ...METRIC_KEYS.flatMap((key) => [
+      key + '_mean', key + '_sd', key + '_ci95_lower', key + '_ci95_upper',
+    ])].join(','),
   ];
   for (const scenario of report.scenarios) {
-    const values: (string | number)[] = [scenario.name, report.settings.replicates];
+    const values: (string | number)[] = [scenario.name, report.settings.replicates, report.settings.demandSamplingModel];
     for (const key of METRIC_KEYS) {
-      values.push(scenario.metrics[key].mean, scenario.metrics[key].standardDeviation);
+      const summary = scenario.metrics[key];
+      values.push(
+        summary.mean,
+        summary.standardDeviation,
+        summary.confidenceInterval95?.lower ?? '',
+        summary.confidenceInterval95?.upper ?? '',
+      );
     }
     rows.push(values.map((value) => '"' + String(value).replace(/"/g, '""') + '"').join(','));
   }
