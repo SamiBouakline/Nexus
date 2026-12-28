@@ -1,4 +1,4 @@
-import type { GeoBounds } from './openstreetmap';
+type GeoBounds = { west: number; south: number; east: number; north: number };
 import { parseReferenceGeoJson } from './reference-data';
 import type { ReferenceImportResult } from './reference-data';
 
