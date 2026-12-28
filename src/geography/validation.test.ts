@@ -86,6 +86,8 @@ describe('validation CSV ingestion', () => {
     expect(result.records[0].observedMinutes).toBe(12.5);
     expect(() => parseFacilityReferenceCsv('latitude,longitude,category\n43,-79,unknown')).toThrow(/category must be one of/);
     expect(() => parseAccessObservationCsv('latitude,longitude,category,observed_minutes\n43,-79,parks,-1')).toThrow(/between 0 and 240/);
+    expect(() => parseFacilityReferenceCsv('latitude,longitude,category\n,-79,parks')).toThrow(/latitude must be a number/);
+    expect(() => parseAccessObservationCsv('latitude,longitude,category,observed_minutes\n43,-79,parks,')).toThrow(/between 0 and 240/);
   });
 });
 
