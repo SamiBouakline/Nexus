@@ -69,7 +69,7 @@ function kindFor(tags: Record<string, string>): GeoKind | null {
   const mappedService = Boolean(
     tags.amenity || tags.shop || tags.tourism || tags.healthcare || tags.public_transport ||
     tags.highway === 'bus_stop' || tags.railway === 'station' || tags.railway === 'halt' ||
-    tags.railway === 'tram_stop' || tags.railway === 'subway_entrance' ||
+    tags.railway === 'tram_stop' || tags.railway === 'subway_entrance' || tags.railway === 'platform' ||
     (tags.leisure && !isGreen(tags)),
   );
   if (mappedService) return 'amenity';
