@@ -81,6 +81,8 @@ describe('spatial environmental scenario layers', () => {
     const pricing = buildSpatialEnvironment(dataset, pricingPolicy);
     expect(pedestrian.get('way/2')?.scenario.walkability).toBeGreaterThan(pedestrian.get('way/2')?.baseline.walkability ?? 0);
     expect(pricing.get('way/1')?.scenario.air).toBeGreaterThan(pricing.get('way/1')?.baseline.air ?? 0);
-    expect(pricing.get('way/1')?.scenario.air).toBeGreaterThan(pricing.get('way/2')?.scenario.air ?? 0);
+    const mainRoadEffect = (pricing.get('way/1')?.scenario.air ?? 0) - (pricing.get('way/1')?.baseline.air ?? 0);
+    const localStreetEffect = (pricing.get('way/2')?.scenario.air ?? 0) - (pricing.get('way/2')?.baseline.air ?? 0);
+    expect(mainRoadEffect).toBeGreaterThan(localStreetEffect);
   });
 });
