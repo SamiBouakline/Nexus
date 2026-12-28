@@ -495,8 +495,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       ].map(csvCell).join(',');
     }));
     const slug = accessibilityAnalysis.place.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    downloadFile('nexus-accessibility-' + slug + '.csv', [columns.map(csvCell).join(','), ...rows].join('
-'), 'text/csv;charset=utf-8');
+    downloadFile('nexus-accessibility-' + slug + '.csv', [columns.map(csvCell).join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
   };
 
   const exportCsv = () => {
@@ -508,8 +507,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       item.metrics.airQuality, item.uncertainty?.airQuality ?? 0, item.metrics.livability, item.uncertainty?.livability ?? 0,
       item.metrics.economicActivity, item.uncertainty?.economicActivity ?? 0,
     ].join(','));
-    downloadFile('nexus-scenario-experiment.csv', [columns.join(','), ...rows].join('
-'), 'text/csv;charset=utf-8');
+    downloadFile('nexus-scenario-experiment.csv', [columns.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
   };
 
   return <section className="research-studio">
