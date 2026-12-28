@@ -587,6 +587,10 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
                   <span>{summary.gridSamples.toLocaleString()} area-grid cells · {summary.networkMatchedSamples.toLocaleString()} snapped to streets</span>
                   <span>{accessibilityAnalysis.sampleSpacingM} m spacing · {accessibilityAnalysis.walkingSpeedKph.toFixed(1)} km/h assumed</span>
                 </div>
+                <div className="accessibility-export-actions">
+                  <button type="button" onClick={exportAccessibilityCsv}><CloudDownload size={12} /> GRID DATA CSV</button>
+                  <button type="button" onClick={exportAccessibilityJson}><ArrowDownToLine size={12} /> FULL REPORT JSON</button>
+                </div>
                 {accessibilityAnalysis.legacyPedestrianAccessFallback && <p className="accessibility-caveat">This saved extract predates pedestrian-access flags. Older links are treated as two-way pedestrian links unless they are motorways; re-import the area for current access-tag screening.</p>}
               </>;
             })()}
