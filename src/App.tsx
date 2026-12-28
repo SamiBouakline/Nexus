@@ -169,7 +169,7 @@ export default function App() {
         <aside className="hero-margin" aria-label="Field note metadata">
           <div className="hero-margin-number">01<span>/</span>04</div>
           <div className="hero-margin-copy"><span>THE SPECIMEN</span><b>Meridian</b><small>A synthetic city model<br />with a real-world lens.</small></div>
-          <div className="clock-card"><span className="clock-icon"><Clock3 size={17} /></span><span><small>MODEL TIME</small><b>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')} <i>·</i> ${clock}</b></span><span className="clock-tick">T+{String(state.tick).padStart(4, '0')}</span></div>
+          <div className="clock-card"><span className="clock-icon"><Clock3 size={17} /></span><span><small>MODEL TIME</small><b>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')} <i>·</i> {clock}</b></span><span className="clock-tick">T+{String(state.tick).padStart(4, '0')}</span></div>
         </aside>
         <div className="hero-folio" aria-hidden="true">N° 001</div>
       </section>
