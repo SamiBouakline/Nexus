@@ -10,7 +10,7 @@
 - **Street-network routing.** Convert shared OSM road geometry into a directed weighted graph. Select two locations on the map and calculate routes with walking-oriented, driving-oriented or balanced weighting using Dijkstra's algorithm. Routes are geometry-based, not live ETAs.
 - **Heterogeneous agents.** Each synthetic trip receives a deterministic traveller profile (commuter, care, visitor or delivery), with different car preference, transit affinity, walk tolerance, cost sensitivity, schedule flexibility and accessibility-related needs. Policy utility changes influence mode choice.
 - **Environmental systems.** Derive green/building coverage, street density and amenity density from mapped geometry. Display relative heat-exposure, street-noise, walkability and canopy proxies with explicit boundaries; these are not sensor measurements.
-- **Expanded experiments.** Run 8–64 independent replicates over configurable simulation horizons. Runs execute in a Web Worker, report mean and sample standard deviation, and export to CSV.
+- **Synthetic and real-network experiments.** Keep Meridian as a controlled sandbox, or run replicated trip experiments directly on an imported OpenStreetMap street graph. Network studies use heterogeneous travellers, directed mode-specific Dijkstra routing, edge-occupancy congestion penalties, matched policy portfolios, four spatial origin zones, sensitivity sweeps, and JSON / Markdown / CSV research exports.
 - **Local research workspaces.** Save and restore named projects containing simulation state, imported city geometry and experiment results in browser IndexedDB. Projects persist in the same browser profile and can be deleted.
 
 ## Engineering
@@ -54,6 +54,6 @@ Import SamiBouakline/Nexus into Vercel. The included vercel.json configures npm 
 
 ## Boundaries
 
-The synthetic Meridian engine is still a sandbox model. Its grid, initial population, business dynamics, policy response coefficients and indicators are not calibrated to a real city. OpenStreetMap routes do not contain live congestion or complete transit schedules. Environmental scores are comparative morphology proxies, not measured outcomes. Workspace storage is browser-local; cloud accounts and collaboration are not configured.
+The synthetic Meridian engine is still a sandbox model. Its grid, initial population, business dynamics, policy response coefficients and indicators are not calibrated to a real city. OpenStreetMap routes do not contain live congestion or complete transit schedules. Environmental scores are comparative morphology proxies, not measured outcomes. Network experiments use real mapped street geometry but simplified speeds, behavioural response coefficients and congestion; the transit mode does not use actual transit routes or schedules. No network output is a calibrated forecast or measured travel time. Workspace storage is browser-local; cloud accounts and collaboration are not configured.
 
-See docs/MODEL.md for model equations and assumptions and docs/ARCHITECTURE.md for system boundaries.
+See docs/MODEL.md for model equations and assumptions, docs/RESEARCH_PROTOCOL.md for the real-network experimental design, and docs/ARCHITECTURE.md for system boundaries.
