@@ -450,7 +450,7 @@ function evaluatePopulation(
     const edgeFactors = item.mode === 'car'
       ? item.path.segments.map((segment) => 1 + Math.max(0, (edgeRouteLoads.get(segment.key) ?? 0) - 1) * 0.025 * congestionResponse)
       : item.mode === 'transit'
-        ? item.path.segments.map((segment) => 1 + Math.max(0, (edgeLoads.get(segment.key) ?? 0) - 1) * 0.009 * congestionResponse)
+        ? item.path.segments.map((segment) => 1 + Math.max(0, (edgeRouteLoads.get(segment.key) ?? 0) - 1) * 0.009 * congestionResponse)
         : [];
     const congestionFactor = edgeFactors.length ? mean(edgeFactors) : 1;
     congestionTotal += congestionFactor;
@@ -641,7 +641,7 @@ export function runUrbanNetworkExperiment(
       'Each replicate creates a heterogeneous traveller population using deterministic seeded behavioural profiles. Replicate seeds are derived from the base seed and a fixed integer stride. Trips begin and end at sampled graph nodes and are routed over directed OSM street edges with Dijkstra shortest-path search.',
       'Walking routes exclude motorway classes and favour pedestrian streets where mapped. Motorized routes exclude pedestrian-only classes and preserve the direction of OSM one-way edges.',
       'A matched design reuses the same sampled origins, destinations, profiles and random choice values across every policy portfolio within a replicate. Reported policy deltas are paired against the no-new-policy baseline.',
-      'Edge occupancy creates a simplified endogenous congestion penalty for car and motorized trips. The model does not estimate calibrated traffic flow, capacity, queues or observed travel times.',
+      'Aggregate route overlap creates a simplified congestion penalty for car and motorized trips. The term counts how many sampled trip paths reuse each directed edge; it is not time-resolved vehicle occupancy and does not estimate calibrated traffic flow, capacity, queues or observed travel times.',
       'Mode speeds are assumptions: walking 4.5 km/h, transit 20 km/h and private vehicle 28 km/h at baseline. The transit mode reuses the motor-accessible street graph; it is not a GTFS-based transit network or timetable.',
       'Policy portfolios perturb the illustrative mode-choice utilities; they do not physically rebuild street geometry, change road capacity, relocate destinations, or simulate parcel-level land-use change. A mixed-use label therefore represents a mode-choice assumption, not a forecast of shorter real trips.',
       'Sensitivity checks vary policy responsiveness, congestion penalty and assumed car speed while keeping the sampled population and street network fixed.',
