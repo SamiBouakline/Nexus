@@ -58,6 +58,10 @@ const accessAnalysis = {
       id: 'cell-1', lat: 43, lon: -78.999, nodeId: 'b', snapDistanceM: 0,
       distancesM: { education: null, healthcare: null, groceries: 800, parks: null, transit: null, community: null },
     },
+    {
+      id: 'cell-2', lat: 43, lon: -78.998, nodeId: 'c', snapDistanceM: 0,
+      distancesM: { education: null, healthcare: null, groceries: 1120, parks: null, transit: null, community: null },
+    },
   ],
   summaries: {
     education: summary('education'),
@@ -153,13 +157,13 @@ describe('facility inventory validation', () => {
 describe('observed walking-time validation', () => {
   it('calculates MAE, RMSE, signed bias and correlation from independent observations', () => {
     const references = parseAccessObservationCsv(
-      'id,latitude,longitude,category,observed_minutes\nO-1,43,-79,groceries,5\nO-2,43,-78.999,groceries,8',
-    ).records;
+      'id,latitude,longitude,category,observed_minutes\\nO-1,43,-79,groceries,3\\nO-2,43,-78.999,groceries,7\\nO-3,43,-78.998,groceries,11',
+    ).records;ds;
     const result = compareAccessObservations(accessAnalysis, references, 75);
-    expect(result.matched).toBe(2);
-    expect(result.maeMinutes).toBeCloseTo(1.5, 8);
-    expect(result.rmseMinutes).toBeCloseTo(Math.sqrt(2.5), 8);
-    expect(result.meanBiasMinutes).toBeCloseTo(1.5, 8);
+    expect(result.matched).toBe(3);
+    expect(result.maeMinutes).toBeCloseTo(3, 8);
+    expect(result.rmseMinutes).toBeCloseTo(3, 8);
+    expect(result.meanBiasMinutes).toBeCloseTo(3, 8);
     expect(result.pearsonCorrelation).toBe(1);
   });
 
