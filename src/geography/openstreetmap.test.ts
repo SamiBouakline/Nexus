@@ -1,8 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeOverpass, shortestStreetRoute } from './openstreetmap';
+import { normalizeOverpass, representativePoint, shortestStreetRoute } from './openstreetmap';
 import type { GeoDataset } from './openstreetmap';
 
 const bounds = { west: -79.002, south: 43.000, east: -78.998, north: 43.004 };
+
+describe('OSM geometry representative points', () => {
+  it('uses a closed polygon centroid rather than its first vertex', () => {
+    const point = representativePoint({
+      coordinates: [
+        [-79.001, 43.000],
+        [-79.000, 43.000],
+        [-79.000, 43.001],
+        [-79.001, 43.001],
+        [-79.001, 43.000],
+      ],
+    });
+    expect(point?.lon).toBeCloseTo(-79.0005, 7);
+    expect(point?.lat).toBeCloseTo(43.0005, 7);
+  });
+
+  it('uses the point itself for node features and a vertex mean for open line geometry', () => {
+    expect(representativePoint({ coordinates: [[-79, 43]] })).toEqual({ lon: -79, lat: 43 });
+    expect(representativePoint({ coordinates: [[-79, 43], [-78.999, 43.002]] })).toEqual({ lon: -78.9995, lat: 43.001 });
+  });
+});
 
 describe('OpenStreetMap normalization and pedestrian routing', () => {
   it('imports healthcare, retail and public transport features represented as nodes or ways', () => {
