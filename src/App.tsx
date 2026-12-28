@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Activity, ArrowDownRight, ArrowUpRight, Building2, CarFront, Check,
-  ChevronDown, Clock3, Download, Footprints, GitCompareArrows, Leaf,
-  MapPin, Pause, Play, RotateCcw, SlidersHorizontal, TrainFront,
-  Users, Wallet, Waypoints, X,
+  ChevronDown, Clock3, Download, Footprints, Leaf,
+  Pause, Play, RotateCcw, SlidersHorizontal, TrainFront,
+  Users, Wallet, X,
 } from 'lucide-react';
 import type { CityMetrics, InterventionId, Layer, ScenarioResult, SimEvent } from './simulation/types';
 import { CityCanvas } from './components/CityCanvas';
