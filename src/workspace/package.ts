@@ -35,7 +35,7 @@ function isWorkspaceProject(value: unknown): value is WorkspaceProject {
 /** Creates a self-contained, versioned workspace package with a SHA-256 integrity checksum. */
 export async function createWorkspacePackage(project: WorkspaceProject): Promise<string> {
   if (!isWorkspaceProject(project)) throw new Error('The current workspace is incomplete and cannot be exported.');
-  const archive = { schema: SCHEMA, exportedAt: new Date().toISOString(), project };
+  const archive: Omit<WorkspaceArchive, 'checksum'> = { schema: SCHEMA, exportedAt: new Date().toISOString(), project };
   return JSON.stringify({ ...archive, checksum: await sha256(payloadFor(archive)) }, null, 2);
 }
 
