@@ -153,16 +153,16 @@ export default function App() {
   return <div className="app-shell">
     <header className="topbar">
       <a className="brand-lockup" href="#" aria-label="NEXUS home"><span className="brand-mark"><Waypoints size={21} /></span>
-        <span><b className="brand-name">NEXUS <i>/</i> FIELDNOTES</b><small className="brand-caption">AN EXPERIMENT IN LIVING SYSTEMS</small></span>
+        <span><b className="brand-name">NEXUS <i>/</i> FIELDNOTES</b><small className="brand-caption">NOTES ON HOW CITIES WORK</small></span>
       </a>
-      <div className="topbar-center"><span className="live-indicator" /> WORLD 001 · THE MERIDIAN <i>/</i> MODEL 02 <small>v2.0.0</small></div>
+      <div className="topbar-center"><span className="live-indicator" /> FIELD STUDY 001 · MERIDIAN <i>/</i> MODEL 02 <small>v2.0.0</small></div>
       <div className="topbar-right"><span className="environment-tag">SANDBOX ENVIRONMENT</span><span className="avatar">NX</span></div>
     </header>
     <main className="main-content">
       <section className="page-heading"><div>
         <div className="breadcrumb"><span>WORKSPACE</span><span>/</span><span>URBAN SYSTEMS</span><span>/</span><b>METROPOLIS 01</b></div>
-        <h1>A city is a system.<br /><em>Change one thing.</em></h1>
-        <p>Explore the invisible mechanics of an urban world — then test what happens when you rewrite its rules.</p>
+        <h1>The city is never finished.<br /><em>Neither is the map.</em></h1>
+        <p>A working atlas for asking better questions about streets, movement, public space and the consequences of changing them.</p>
       </div>
       <div className="clock-card"><span className="clock-icon"><Clock3 size={17} /></span><span><small>SIMULATION TIME</small><b>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')} <i>·</i> {clock}</b></span><span className="clock-tick">T+{String(state.tick).padStart(4, '0')}</span></div>
       </section>
@@ -176,7 +176,7 @@ export default function App() {
 
       <section className="workspace-grid"><div className="map-column">
         <section className="panel map-panel">
-          <div className="panel-heading map-heading"><div className="panel-title-group"><span className="panel-icon"><MapPin size={17} /></span><span><h2>The living atlas</h2><p>96 NODES <i>·</i> 5 DISTRICTS <i>·</i> MODEL 01</p></span></div>
+          <div className="panel-heading map-heading"><div className="panel-title-group"><span className="panel-icon"><MapPin size={17} /></span><span><h2>Meridian / street fabric</h2><p>96 NODES <i>·</i> 5 DISTRICTS <i>·</i> MODEL 01</p></span></div>
             <div className="map-heading-right"><span className="model-status"><i /> ENGINE ONLINE</span><button className="export-button" onClick={exportState}><Download size={13} /> EXPORT STATE</button></div>
           </div>
           <div className="map-toolbar"><div className="layer-tabs" role="tablist" aria-label="Map layers">{layerOptions.map((option) =>
@@ -190,7 +190,7 @@ export default function App() {
           <div className="map-legend"><div className="legend-items"><span><i className="legend-dot car" />Private vehicle</span><span><i className="legend-dot transit" />Transit rider</span><span><i className="legend-dot walk" />Pedestrian</span><span><i className="legend-line" />Transit corridor</span></div><span className="legend-note">ILLUSTRATIVE CITY MODEL · NOT GEOGRAPHIC DATA</span></div>
         </section>
         <div className="lower-grid">
-          <section className="panel district-panel"><div className="panel-heading compact-heading"><span><h2>District intelligence</h2><p>SELECT AN AREA ON THE MAP TO INSPECT</p></span><b className="small-live-tag">LIVE</b></div>
+          <section className="panel district-panel"><div className="panel-heading compact-heading"><span><h2>A closer reading</h2><p>SELECT AN AREA ON THE MAP TO INSPECT</p></span><b className="small-live-tag">LIVE</b></div>
             <div className="district-content"><span className="district-symbol"><Building2 size={20} /></span><span className="district-main"><b>{district}</b><small>URBAN DISTRICT · MODEL ZONE</small></span>
               <span className="district-stat"><b>{zone.count}</b><small>BUSINESSES</small></span><span className="district-stat"><b>{zone.activity.toFixed(0)}<small>/100</small></b><small>ACTIVITY</small></span></div>
           </section>
@@ -226,10 +226,10 @@ export default function App() {
       </aside></section>
 
       <section className="bottom-section">
-        <section className="panel events-panel"><div className="panel-heading compact-heading"><span><h2>Dispatches from the world</h2><p>SIMULATION TELEMETRY · MOST RECENT FIRST</p></span><b className="event-count">{state.events.length} EVENTS</b></div>
+        <section className="panel events-panel"><div className="panel-heading compact-heading"><span><h2>Field observations</h2><p>SIMULATION TELEMETRY · MOST RECENT FIRST</p></span><b className="event-count">{state.events.length} EVENTS</b></div>
           <div className="events-list">{state.events.slice(0, 4).map((event) => <EventItem event={event} key={event.id + '-' + event.tick} />)}</div>
         </section>
-        <section className="panel activity-summary"><div className="panel-heading compact-heading"><span><h2>How the city moves</h2><p>LIVE AGENT DISTRIBUTION</p></span><b className="small-live-tag">{state.metrics.activeTrips} TRIPS</b></div>
+        <section className="panel activity-summary"><div className="panel-heading compact-heading"><span><h2>Movement, by mode</h2><p>LIVE AGENT DISTRIBUTION</p></span><b className="small-live-tag">{state.metrics.activeTrips} TRIPS</b></div>
           <div className="activity-metrics"><span><CarFront size={15} /><b>{state.metrics.carShare.toFixed(0)}%</b><small>CAR MODE</small></span><span><Footprints size={15} /><b>{walkShare.toFixed(0)}%</b><small>WALK MODE</small></span><span><TrainFront size={15} /><b>{transitShare.toFixed(0)}%</b><small>TRANSIT</small></span></div>
           <div className="mode-bar"><i className="mode-car" style={{ width: state.metrics.carShare + '%' }} /><i className="mode-walk" style={{ width: walkShare + '%' }} /><i className="mode-transit" style={{ width: transitShare + '%' }} /></div>
         </section>
