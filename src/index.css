@@ -1242,3 +1242,9 @@ html,body{background:#eeeae0;color:#202a27}body{background-image:radial-gradient
 .accessibility-computing>span{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#64856a;box-shadow:0 0 0 4px rgba(100,133,106,.13);animation:mapImportPulse 1.15s ease-in-out infinite}
 @media(max-width:780px){.accessibility-category-list{grid-template-columns:repeat(3,minmax(0,1fr))}.accessibility-summary-head{align-items:flex-start;flex-direction:column}.accessibility-summary-head>span:last-child{text-align:left}}
 @media(max-width:560px){.map-zoom-controls{top:6px;right:6px;gap:3px;padding:3px}.map-zoom-controls button{min-width:27px;height:27px}.accessibility-lab{padding:12px 10px}.accessibility-category-list{grid-template-columns:repeat(2,minmax(0,1fr))}.accessibility-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.accessibility-footnote{flex-direction:column;gap:4px}.accessibility-map-key{justify-content:flex-start;gap:7px}}
+
+.accessibility-export-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
+.accessibility-export-actions button{display:inline-flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid rgba(45,65,50,.2);color:#506452;background:rgba(255,255,255,.4);font:700 7px var(--mono);letter-spacing:.06em;cursor:pointer}
+.accessibility-export-actions button:hover{border-color:#73896e;color:#304c38;background:#e1e9dc}
+.geo-snapshot-note{margin:0;padding:7px 1px;color:#8a8e82;font:7px/1.6 var(--mono);letter-spacing:.035em}
+@media(max-width:560px){.accessibility-export-actions button{flex:1;justify-content:center}.geo-snapshot-note{font-size:6.5px}}
