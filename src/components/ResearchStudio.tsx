@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Activity, ArrowDownToLine, BookmarkPlus, Building2, CloudDownload, Database, Footprints, Leaf, MapPinned, Play, Route, Save, Trash2, Trees, Users, X } from 'lucide-react';
 import type { CityState, ScenarioResult } from '../simulation/types';
 import { analyzeEnvironment } from '../geography/environment-model';
@@ -17,7 +18,7 @@ function downloadFile(name: string, content: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
-function MetricTile({ label, value, suffix = '', icon }: { label: string; value: number; suffix?: string; icon: React.ReactNode }) {
+function MetricTile({ label, value, suffix = '', icon }: { label: string; value: number; suffix?: string; icon: ReactNode }) {
   return <div className="research-metric"><span className="research-metric-icon">{icon}</span><span className="research-metric-label">{label}</span><strong>{value.toFixed(1)}<small>{suffix}</small></strong></div>;
 }
 
@@ -33,7 +34,7 @@ function CityMap({ dataset, onRouteChange, route }: { dataset: GeoDataset; onRou
   const roadFeatures = dataset.features.filter((f) => f.kind === 'road').slice(0, 1900);
   const polygons = dataset.features.filter((f) => (f.kind === 'green' || f.kind === 'building') && f.coordinates.length > 2).slice(0, 550);
   const amenities = dataset.features.filter((f) => f.kind === 'amenity').slice(0, 400);
-  const selectPoint = (event: React.MouseEvent<SVGSVGElement>) => {
+  const selectPoint = (event: MouseEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const px = (event.clientX - rect.left) / rect.width;
     const py = (event.clientY - rect.top) / rect.height;

@@ -32,7 +32,9 @@ export function analyzeEnvironment(dataset: GeoDataset, state: Pick<CityState, '
   const areaKm2 = Math.max(0.05, widthKm * heightKm);
   const greenArea = dataset.features.filter((f) => f.kind === 'green').reduce((sum, feature) => sum + polygonAreaKm2(feature.coordinates, dataset.center.lat), 0);
   const buildingArea = dataset.features.filter((f) => f.kind === 'building').reduce((sum, feature) => sum + polygonAreaKm2(feature.coordinates, dataset.center.lat), 0);
-  const networkKm = dataset.edges.reduce((sum, edge) => sum + edge.distanceM, 0) / 1000;
+  const undirectedSegments = new Map<string, number>();
+  for (const edge of dataset.edges) undirectedSegments.set([edge.from, edge.to].sort().join('|'), edge.distanceM);
+  const networkKm = [...undirectedSegments.values()].reduce((sum, distance) => sum + distance, 0) / 1000;
   const greenCoverage = clamp(greenArea / areaKm2 * 100);
   const buildingCoverage = clamp(buildingArea / areaKm2 * 100);
   const roadDensity = clamp(networkKm / areaKm2, 0, 60);

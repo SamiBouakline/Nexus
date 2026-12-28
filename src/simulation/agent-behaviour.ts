@@ -1,15 +1,20 @@
 import type { AgentProfile, AgentGroup, InterventionId, Mode } from './types';
 
-function draw(seed: number): [number, number] {
-  let value = seed | 0;
-  value ^= value << 13; value ^= value >>> 17; value ^= value << 5;
-  const next = value >>> 0 || 1;
-  return [next, next / 4294967296];
+function profileRandom(seed: number): { sample: () => number; state: () => number } {
+  let state = seed >>> 0 || 1;
+  const sample = () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+  return { sample, state: () => state };
 }
+
 export function createAgentProfile(seed: number): { profile: AgentProfile; seed: number } {
-  let nextSeed = seed >>> 0 || 1;
-  let value = 0;
-  const sample = () => { [nextSeed, value] = draw(nextSeed); return value; };
+  const random = profileRandom(seed);
+  const sample = random.sample;
   const groups: AgentGroup[] = ['commuter', 'care', 'visitor', 'delivery'];
   const group = groups[Math.floor(sample() * groups.length)];
   const accessibilityNeed = group === 'care' && sample() < 0.26;
@@ -22,8 +27,9 @@ export function createAgentProfile(seed: number): { profile: AgentProfile; seed:
     scheduleFlexibility: Math.min(1, Math.max(0, 0.08 + sample() * 0.9 + (group === 'care' ? -0.12 : 0))),
     accessibilityNeed,
   };
-  return { profile, seed: nextSeed };
+  return { profile, seed: random.state() };
 }
+
 export function chooseAgentMode(profile: AgentProfile, interventions: InterventionId[], roll: number): Mode {
   const active = (id: InterventionId) => interventions.includes(id);
   const car = profile.carPreference + (active('congestion-pricing') ? -0.32 * profile.costSensitivity : 0) +
