@@ -438,11 +438,12 @@ function makePopulation(
   seed: number,
   agents: number,
   demandSamplingModel: 'uniform' | 'built-form-proxy',
+  preparedDemandWeights: DemandWeights,
 ): ReplicatePopulation {
   const random = seededRandom(seed);
   const nodes = dataset.nodes.filter((node) => (walkGraph.get(node.id)?.length ?? 0) + (roadGraph.get(node.id)?.length ?? 0) > 0);
   if (nodes.length < 2) throw new Error('The imported map does not contain enough connected street nodes for an experiment.');
-  const demandWeights = makeDemandWeights(dataset, nodes);
+  const demandWeights = preparedDemandWeights;
   const weighted = demandSamplingModel === 'built-form-proxy' && demandWeights.usedBuiltFormProxy;
   const originWeights = weighted ? demandWeights.origin : nodes.map(() => 1);
   const destinationWeights = weighted ? demandWeights.destination : nodes.map(() => 1);
@@ -677,9 +678,13 @@ export function runUrbanNetworkExperiment(
 
   const walkGraph = buildGraph(dataset, 'walk');
   const roadGraph = buildGraph(dataset, 'road');
+  const demandNodes = dataset.nodes.filter((node) =>
+    (walkGraph.get(node.id)?.length ?? 0) + (roadGraph.get(node.id)?.length ?? 0) > 0
+  );
+  const demandWeights = makeDemandWeights(dataset, demandNodes);
   const populations = Array.from({ length: options.replicates }, (_, index) => {
     const seed = (options.baseSeed + Math.imul(index, 0x9e3779b9)) >>> 0 || 1;
-    return makePopulation(dataset, walkGraph, roadGraph, seed, options.agentsPerReplicate, demandSamplingModel);
+    return makePopulation(dataset, walkGraph, roadGraph, seed, options.agentsPerReplicate, demandSamplingModel, demandWeights);
   });
 
   const scenarioRuns = POLICY_PORTFOLIOS.map((portfolio) => ({
@@ -740,8 +745,8 @@ export function runUrbanNetworkExperiment(
       baseSeed: options.baseSeed,
       replicateSeeds: populations.map((population) => population.seed),
       ...DEFAULT_SETTINGS,
-      demandSamplingModel: demandSamplingModel === 'built-form-proxy' && makeDemandWeights(dataset, dataset.nodes).usedBuiltFormProxy ? 'built-form-proxy' : 'uniform',
-      demandFeaturesUsed: dataset.features.filter((feature) => feature.kind === 'building' || feature.kind === 'amenity').length,
+      demandSamplingModel: demandSamplingModel === 'built-form-proxy' && demandWeights.usedBuiltFormProxy ? 'built-form-proxy' : 'uniform',
+      demandFeaturesUsed: demandWeights.featureCount,
     },
     methodology: [
       demandSamplingModel === 'built-form-proxy'
@@ -755,7 +760,7 @@ export function runUrbanNetworkExperiment(
       'Mode speeds are assumptions: walking 4.5 km/h, transit 20 km/h and private vehicle 28 km/h at baseline. The transit mode reuses the motor-accessible street graph; it is not a GTFS-based transit network or timetable.',
       'Policy portfolios perturb the illustrative mode-choice utilities; they do not physically rebuild street geometry, change road capacity, relocate destinations, or simulate parcel-level land-use change. A mixed-use label therefore represents a mode-choice assumption, not a forecast of shorter real trips.',
       'Sensitivity checks vary policy responsiveness, congestion penalty and assumed car speed while keeping the sampled population and street network fixed.',
-      'Every replicate-level metric summary reports the sample mean, sample standard deviation, min/max, count and a two-sided Student-t 95% interval for the mean. This interval is conditional on the chosen synthetic model and sampled replicates; it is not a confidence interval for a real city's outcome.',
+      'Every replicate-level metric summary reports the sample mean, sample standard deviation, min/max, count and a two-sided Student-t 95% interval for the mean. This interval is conditional on the chosen synthetic model and sampled replicates; it is not a confidence interval for real-city outcomes.',
       'Paired counterfactual intervals use the within-replicate scenario-minus-baseline differences, preserving the matched design. Their uncertainty is likewise within-model and not external or causal validation.',
     ],
     scenarios,
