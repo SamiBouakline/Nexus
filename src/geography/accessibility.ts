@@ -408,7 +408,7 @@ export function analyzeAccessibility(dataset: GeoDataset, options: Accessibility
     maxSnapDistanceM,
     legacyPedestrianAccessFallback: legacyFallback,
     sampleMethod: 'Regular area grid at ' + sampleSpacingM + ' m spacing; each cell centre is snapped to the nearest mapped street node within ' + maxSnapDistanceM + ' m. Unmatched cells remain in the coverage denominator.',
-    networkMethod: 'Multi-source Dijkstra on OSM street/footway geometry. Facility and sample snap offsets are added to network distance. Walking speed ' + walkingSpeedKph + ' km/h is an explicit travel-time assumption.',
+    networkMethod: 'Multi-source Dijkstra on the imported OSM street/footway graph. Straight-line connectors from facility representative points and grid-cell centres to their nearest mapped network nodes are added to the network path length. Walking speed ' + walkingSpeedKph + ' km/h is an explicit travel-time assumption.',
     samples,
     summaries,
   };
