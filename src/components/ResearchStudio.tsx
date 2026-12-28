@@ -251,7 +251,7 @@ function CityMap({
             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onZoomIn(cluster.lat, cluster.lon); } }}
             style={{ cursor: 'zoom-in' }}>
             <circle r="13" fill="#15231b" stroke={dominantStyle.color} strokeWidth="2" />
-            <text y="3.5" textAnchor="middle" fontSize="10" fontWeight="800" fill="#f4f0e6" pointerEvents="none">{total > 99 ? '99+' : total}</text>
+            <text y="3.5" textAnchor="middle" fontSize="10" fontWeight="800" fill={dominantStyle.color} pointerEvents="none">{dominantStyle.glyph}</text>
             {segments.map((segment) => <rect key={segment.category} x={segment.x - cluster.x} y="15" width={Math.max(1, segment.width)} height="3" fill={AMENITY_STYLE[segment.category].color} pointerEvents="none" />)}
             <title>{total} mapped places · {cluster.distribution.map(([category, count]) => AMENITY_STYLE[category].label + ': ' + count).join(' · ')}. Select to zoom in.</title>
           </g>;
