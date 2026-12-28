@@ -113,7 +113,7 @@ describe('facility inventory validation', () => {
       features: [{
         id: 'way/park', kind: 'green' as const, name: 'Public park',
         tags: { leisure: 'park' },
-        coordinates: [[-79.0002, 43] as [number, number], [-79.0001, 43], [-79.0001, 43.0001], [-79.0002, 43.0001], [-79.0002, 43]],
+        coordinates: [[-79.0002, 43], [-79.0001, 43], [-79.0001, 43.0001], [-79.0002, 43.0001], [-79.0002, 43]] as [number, number][],
       }],
     };
     const references = parseFacilityReferenceCsv(
