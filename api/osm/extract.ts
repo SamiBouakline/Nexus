@@ -27,7 +27,7 @@ function validBox(values: number[]) {
  * Same-origin Overpass proxy. A provider can be switched with
  * NEXUS_OVERPASS_ENDPOINT without changing the client bundle.
  */
-export default async function handler(request: Request): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
   if (request.method !== 'GET') return json({ error: 'Use GET for map extraction.' }, 405);
 
   const params = new URL(request.url).searchParams;
