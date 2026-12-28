@@ -1,6 +1,6 @@
 import type { AgentProfile, InterventionId, Mode } from '../simulation/types';
 import { chooseAgentMode, createAgentProfile } from '../simulation/agent-behaviour';
-import type { GeoDataset, StreetEdge } from '../geography/openstreetmap';
+import type { GeoDataset } from '../geography/openstreetmap';
 
 export type NetworkMetricKey =
   | 'meanTravelTimeMin'
