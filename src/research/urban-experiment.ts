@@ -110,7 +110,7 @@ const POLICY_PORTFOLIOS: { id: string; name: string; interventions: Intervention
   { id: 'baseline', name: 'No new policy', interventions: [] },
   { id: 'transit-priority', name: 'Transit priority', interventions: ['rapid-transit'] },
   { id: 'people-first', name: 'People-first streets', interventions: ['pedestrian-core'] },
-  { id: 'green-proximity', name: 'Green + proximity', interventions: ['green-network', 'mixed-use'] },
+  { id: 'green-proximity', name: 'Green + mixed use', interventions: ['green-network', 'mixed-use'] },
   { id: 'integrated', name: 'Integrated package', interventions: ['rapid-transit', 'pedestrian-core', 'mixed-use', 'green-network', 'congestion-pricing'] },
 ];
 
@@ -411,11 +411,11 @@ function evaluatePopulation(
     return { trip, mode, path };
   });
 
-  const edgeLoads = new Map<string, number>();
+  const edgeRouteLoads = new Map<string, number>();
   for (const item of selected) {
     if (item.mode !== 'car' || !item.path) continue;
     for (const segment of item.path.segments) {
-      edgeLoads.set(segment.key, (edgeLoads.get(segment.key) ?? 0) + 1);
+      edgeRouteLoads.set(segment.key, (edgeRouteLoads.get(segment.key) ?? 0) + 1);
     }
   }
 
@@ -448,7 +448,7 @@ function evaluatePopulation(
       : item.mode === 'transit' ? DEFAULT_SETTINGS.assumedTransitSpeedKph
         : assumedCarSpeedKph;
     const edgeFactors = item.mode === 'car'
-      ? item.path.segments.map((segment) => 1 + Math.max(0, (edgeLoads.get(segment.key) ?? 0) - 1) * 0.025 * congestionResponse)
+      ? item.path.segments.map((segment) => 1 + Math.max(0, (edgeRouteLoads.get(segment.key) ?? 0) - 1) * 0.025 * congestionResponse)
       : item.mode === 'transit'
         ? item.path.segments.map((segment) => 1 + Math.max(0, (edgeLoads.get(segment.key) ?? 0) - 1) * 0.009 * congestionResponse)
         : [];
@@ -637,12 +637,13 @@ export function runUrbanNetworkExperiment(
       ...DEFAULT_SETTINGS,
     },
     methodology: [
-      'The study area is an OpenStreetMap extract. Origin and destination points are sampled from its mapped street graph, not from the synthetic Meridian grid.',
-      'Each replicate creates a heterogeneous traveller population using deterministic seeded behavioural profiles. Replicate seeds are derived from the base seed and a fixed integer stride. Each trip is snapped to directed OSM street edges and routed with Dijkstra shortest-path search.',
+      'The study area is an OpenStreetMap extract. Origin and destination nodes are sampled uniformly from its routable street graph, not from the synthetic Meridian grid. Sampling is not weighted by population, jobs, housing, or observed trip demand.',
+      'Each replicate creates a heterogeneous traveller population using deterministic seeded behavioural profiles. Replicate seeds are derived from the base seed and a fixed integer stride. Trips begin and end at sampled graph nodes and are routed over directed OSM street edges with Dijkstra shortest-path search.',
       'Walking routes exclude motorway classes and favour pedestrian streets where mapped. Motorized routes exclude pedestrian-only classes and preserve the direction of OSM one-way edges.',
       'A matched design reuses the same sampled origins, destinations, profiles and random choice values across every policy portfolio within a replicate. Reported policy deltas are paired against the no-new-policy baseline.',
       'Edge occupancy creates a simplified endogenous congestion penalty for car and motorized trips. The model does not estimate calibrated traffic flow, capacity, queues or observed travel times.',
       'Mode speeds are assumptions: walking 4.5 km/h, transit 20 km/h and private vehicle 28 km/h at baseline. The transit mode reuses the motor-accessible street graph; it is not a GTFS-based transit network or timetable.',
+      'Policy portfolios perturb the illustrative mode-choice utilities; they do not physically rebuild street geometry, change road capacity, relocate destinations, or simulate parcel-level land-use change. A mixed-use label therefore represents a mode-choice assumption, not a forecast of shorter real trips.',
       'Sensitivity checks vary policy responsiveness, congestion penalty and assumed car speed while keeping the sampled population and street network fixed.',
       'Replicate standard deviations describe variation across synthetic populations. Paired 95% intervals describe the modelled mean difference across those replicates; neither is a confidence statement about a real city.',
     ],
