@@ -40,10 +40,10 @@ Larger scenario ensembles run in src/workers/experiment.worker.ts. Named researc
 
 ## Network experiment architecture
 
-- \`src/research/urban-experiment.ts\`: deterministic trip-population generation, mode-constrained directed Dijkstra routing, edge-occupancy congestion approximations, policy portfolio evaluation, replicate aggregation, matched counterfactuals, one-factor sensitivity sweeps, geographic quadrant summaries, dataset fingerprinting, and Markdown / CSV serialization.
-- \`src/workers/network-experiment.worker.ts\`: executes the network experiment away from the UI thread.
-- \`src/components/NetworkResearchLab.tsx\`: exposes study settings, policy comparisons, paired deltas, sensitivity results, zone-level outputs, and research artifact downloads.
-- \`src/components/ResearchStudio.tsx\`: passes the currently imported OSM extract into the network lab.
+- `src/research/urban-experiment.ts`: deterministic trip-population generation, mode-constrained directed Dijkstra routing, aggregate route-overlap congestion approximations, policy portfolio evaluation, replicate aggregation, matched counterfactuals, one-factor sensitivity sweeps, geographic quadrant summaries, dataset fingerprinting, and Markdown / CSV serialization.
+- `src/workers/network-experiment.worker.ts`: executes the network experiment away from the UI thread.
+- `src/components/NetworkResearchLab.tsx`: exposes study settings, policy comparisons, paired deltas, sensitivity results, zone-level outputs, and research artifact downloads.
+- `src/components/ResearchStudio.tsx`: passes the currently imported OSM extract into the network lab.
 
 The network engine is a separate model from Meridian. It uses the imported directed street graph for trip routes and keeps the same random trip population fixed across policy portfolios within each replicate. Walking and motor-accessible route graphs are built from OSM highway classes. A transit choice shares the motor-accessible graph with a distinct assumed speed; there is no GTFS ingestion in this version.
 
