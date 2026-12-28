@@ -42,7 +42,8 @@ export interface AccessibilityAnalysis {
   schemaVersion: 'nexus-accessibility/1.0';
   generatedAt: string;
   place: string;
-  sourceLoadedAt: string;
+  datasetImportedAt: string;
+  attribution: string;
   walkingSpeedKph: number;
   sampleSpacingM: number;
   maxSnapDistanceM: number;
@@ -410,7 +411,8 @@ export function analyzeAccessibility(dataset: GeoDataset, options: Accessibility
     schemaVersion: 'nexus-accessibility/1.0',
     generatedAt: new Date().toISOString(),
     place: dataset.place,
-    sourceLoadedAt: dataset.loadedAt,
+    datasetImportedAt: dataset.loadedAt,
+    attribution: '© OpenStreetMap contributors (ODbL).',
     walkingSpeedKph,
     sampleSpacingM,
     maxSnapDistanceM,
