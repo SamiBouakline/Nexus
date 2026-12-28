@@ -55,8 +55,8 @@ export async function GET(request: Request): Promise<Response> {
     'node["healthcare"](' + bbox + ');',
     'way["public_transport"](' + bbox + ');',
     'node["public_transport"](' + bbox + ');',
-    'way["railway"~"station|halt|tram_stop|subway_entrance"](' + bbox + ');',
-    'node["railway"~"station|halt|tram_stop|subway_entrance"](' + bbox + ');',
+    'way["railway"~"station|halt|tram_stop|subway_entrance|platform"](' + bbox + ');',
+    'node["railway"~"station|halt|tram_stop|subway_entrance|platform"](' + bbox + ');',
     'node["highway"="bus_stop"](' + bbox + ');',
     ');out geom;',
   ].join('');
