@@ -328,19 +328,19 @@ export function analyzeAccessibility(dataset: GeoDataset, options: Accessibility
   const maxSnapDistanceM = clamp(options.maxSnapDistanceM ?? 120, 40, 250);
   const index = new NodeSpatialIndex(dataset.nodes, dataset.center, 100);
   const { adjacency, legacyFallback } = buildReverseWalkingGraph(dataset);
-  const facilities = new Map<ServiceCategory, FacilitySource[]>(CATEGORIES.map((category) => [category, []]));
-  const facilityCounts = new Map<ServiceCategory, number>(CATEGORIES.map((category) => [category, 0]));
+  const facilities = Object.fromEntries(CATEGORIES.map((category) => [category, []])) as Record<ServiceCategory, FacilitySource[]>;
+  const facilityCounts = Object.fromEntries(CATEGORIES.map((category) => [category, 0])) as Record<ServiceCategory, number>;
 
   for (const feature of dataset.features) {
     if (!isPubliclyAccessible(feature)) continue;
     const category = classifyServiceFeature(feature);
     if (!category) continue;
-    facilityCounts.set(category, (facilityCounts.get(category) ?? 0) + 1);
+    facilityCounts[category] += 1;
     const point = featurePoint(feature);
     if (!point) continue;
     const snapped = index.nearest(point.lat, point.lon, maxSnapDistanceM);
     if (!snapped) continue;
-    facilities.get(category)!.push({ nodeId: snapped.node.id, accessDistanceM: snapped.distanceM });
+    facilities[category].push({ nodeId: snapped.node.id, accessDistanceM: snapped.distanceM });
   }
 
   const samples = makeGrid(dataset, sampleSpacingM).map((sample) => {
@@ -367,7 +367,7 @@ export function analyzeAccessibility(dataset: GeoDataset, options: Accessibility
 
   const summaries = {} as Record<ServiceCategory, AccessibilitySummary>;
   for (const category of CATEGORIES) {
-    const sources = facilities.get(category) ?? [];
+    const sources = facilities[category];
     const distances = shortestDistancesToFacilities(adjacency, sources);
     for (const [nodeId, sampleIndexes] of sampleByNode) {
       const networkDistance = distances.get(nodeId);
@@ -390,7 +390,7 @@ export function analyzeAccessibility(dataset: GeoDataset, options: Accessibility
 
     summaries[category] = {
       category,
-      facilityCount: facilityCounts.get(category) ?? 0,
+      facilityCount: facilityCounts[category],
       networkMatchedFacilities: sources.length,
       gridSamples: samples.length,
       networkMatchedSamples: samples.filter((sample) => sample.nodeId !== null).length,
