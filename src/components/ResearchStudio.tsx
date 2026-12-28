@@ -483,7 +483,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       ].map(csvCell).join(',');
     }));
     const slug = accessibilityAnalysis.place.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    downloadFile('nexus-accessibility-' + slug + '.csv', [columns.map(csvCell).join(','), ...rows].join('\\n'), 'text/csv;charset=utf-8');
+    downloadFile('nexus-accessibility-' + slug + '.csv', [columns.map(csvCell).join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
   };
 
   const exportCsv = () => {
@@ -604,7 +604,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       </section>
 
       <section className="panel research-panel env-panel">
-        <div className="research-panel-head"><span className="research-head-icon"><Leaf size={17} /></span><span><b>02 / Environmental systems</b><small>POLICY-RESPONSIVE ECOLOGICAL MODEL</small></span></div>
+        <div className="research-panel-head"><span className="research-head-icon"><Leaf size={17} /></span><span><b>03 / Environmental systems</b><small>POLICY-RESPONSIVE ECOLOGICAL MODEL</small></span></div>
         {environment ? <>
           <div className="env-path-heading"><span><small>ACTIVE POLICY PATH</small><b>{state.interventions.length ? state.interventions.map((item) => item.name).join(' · ') : 'Business as usual'}</b></span><em>{state.interventions.length} / 5 POLICIES</em></div>
           <div className="env-metrics">
