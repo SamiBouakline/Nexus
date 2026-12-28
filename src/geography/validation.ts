@@ -126,7 +126,9 @@ function headerIndex(headers: string[], aliases: string[], requiredLabel: string
 }
 
 function coordinate(row: string[], index: number, field: string, rowNumber: number): number {
-  const value = Number(row[index]?.trim());
+  const raw = row[index]?.trim() ?? '';
+  if (!raw) throw new Error('Row ' + rowNumber + ': ' + field + ' must be a number.');
+  const value = Number(raw);
   if (!Number.isFinite(value)) throw new Error('Row ' + rowNumber + ': ' + field + ' must be a number.');
   const limit = field === 'latitude' ? 90 : 180;
   if (value < -limit || value > limit) throw new Error('Row ' + rowNumber + ': ' + field + ' is outside its valid range.');
@@ -184,8 +186,9 @@ export function parseAccessObservationCsv(input: string): CsvParseResult<AccessO
     const minutesIndex = headerIndex(headers, ['observed_minutes', 'walking_minutes', 'travel_time_min'], 'observed_minutes');
     const idIndex = headers.findIndex((header) => header === 'id' || header === 'observation_id');
     const nameIndex = headers.findIndex((header) => header === 'name' || header === 'site_name');
-    const observedMinutes = Number(row[minutesIndex]?.trim());
-    if (!Number.isFinite(observedMinutes) || observedMinutes < 0 || observedMinutes > 240) {
+    const rawMinutes = row[minutesIndex]?.trim() ?? '';
+    const observedMinutes = Number(rawMinutes);
+    if (!rawMinutes || !Number.isFinite(observedMinutes) || observedMinutes < 0 || observedMinutes > 240) {
       throw new Error('Row ' + rowNumber + ': observed_minutes must be between 0 and 240.');
     }
     return {
