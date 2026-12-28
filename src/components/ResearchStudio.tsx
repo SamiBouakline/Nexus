@@ -13,7 +13,7 @@ import type { AmenityCategory } from '../geography/amenity-taxonomy';
 import type { AccessibilityAnalysis, ServiceCategory } from '../geography/accessibility';
 import { deleteProject, listProjects, saveProject } from '../workspace/projects';
 import type { WorkspaceProject } from '../workspace/projects';
-import { NetworkResearchLab } from './NetworkResearchLab';
+import { NetworkResearchLab } from './NetworkResearchLab';\nimport { ValidationLaboratory } from './ValidationLaboratory';
 
 interface Props { state: CityState; onRestoreState: (state: CityState) => void; }
 
