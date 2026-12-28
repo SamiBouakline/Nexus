@@ -29,6 +29,9 @@ export interface MetricSummary {
   standardDeviation: number;
   min: number;
   max: number;
+  sampleCount: number;
+  /** t-based interval for the replicate mean; it is conditional on this model design. */
+  confidenceInterval95: { lower: number; upper: number } | null;
 }
 
 export type ZoneId = 'north-west' | 'north-east' | 'south-west' | 'south-east';
@@ -203,14 +206,33 @@ function sampleDeviation(values: number[], average = mean(values)): number {
   return Math.sqrt(variance);
 }
 
+function tCritical95(sampleCount: number): number {
+  // Two-sided 95% Student-t critical values for 1–31 degrees of freedom.
+  const values = [
+    0, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262,
+    2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093,
+    2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045,
+    2.042, 2.040,
+  ];
+  return values[sampleCount - 1] ?? 1.96;
+}
+
 function summarize(values: number[]): MetricSummary {
-  if (!values.length) return { mean: 0, standardDeviation: 0, min: 0, max: 0 };
+  if (!values.length) {
+    return { mean: 0, standardDeviation: 0, min: 0, max: 0, sampleCount: 0, confidenceInterval95: null };
+  }
   const average = mean(values);
+  const deviation = sampleDeviation(values, average);
+  const halfWidth = values.length > 1 ? tCritical95(values.length) * deviation / Math.sqrt(values.length) : 0;
   return {
     mean: round(average),
-    standardDeviation: round(sampleDeviation(values, average)),
+    standardDeviation: round(deviation),
     min: round(Math.min(...values)),
     max: round(Math.max(...values)),
+    sampleCount: values.length,
+    confidenceInterval95: values.length > 1
+      ? { lower: round(average - halfWidth), upper: round(average + halfWidth) }
+      : null,
   };
 }
 
@@ -617,8 +639,11 @@ function sensitivityPoint(value: number, runs: InternalRun[]): SensitivityPoint 
 
 function calculateFingerprint(dataset: GeoDataset): string {
   let hash = 2166136261;
-  const input = dataset.nodes.map((node) => node.id).sort().join('|') + '::' +
-    dataset.edges.map((edge) => edge.from + '>' + edge.to + ':' + edge.distanceM.toFixed(2) + ':' + edge.highway).sort().join('|');
+  const input = dataset.nodes.map((node) => node.id + ':' + node.lat.toFixed(6) + ':' + node.lon.toFixed(6)).sort().join('|') + '::' +
+    dataset.edges.map((edge) => edge.from + '>' + edge.to + ':' + edge.distanceM.toFixed(2) + ':' + edge.highway).sort().join('|') + '::' +
+    dataset.features.map((feature) => feature.id + ':' + feature.kind + ':' +
+      Object.entries(feature.tags).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => key + '=' + value).join(',') + ':' +
+      feature.coordinates.map((point) => point[0].toFixed(6) + ',' + point[1].toFixed(6)).join(';')).sort().join('|');
   for (let index = 0; index < input.length; index += 1) {
     hash ^= input.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
@@ -730,7 +755,8 @@ export function runUrbanNetworkExperiment(
       'Mode speeds are assumptions: walking 4.5 km/h, transit 20 km/h and private vehicle 28 km/h at baseline. The transit mode reuses the motor-accessible street graph; it is not a GTFS-based transit network or timetable.',
       'Policy portfolios perturb the illustrative mode-choice utilities; they do not physically rebuild street geometry, change road capacity, relocate destinations, or simulate parcel-level land-use change. A mixed-use label therefore represents a mode-choice assumption, not a forecast of shorter real trips.',
       'Sensitivity checks vary policy responsiveness, congestion penalty and assumed car speed while keeping the sampled population and street network fixed.',
-      'Replicate standard deviations describe variation across synthetic populations. Paired 95% intervals describe the modelled mean difference across those replicates; neither is a confidence statement about a real city.',
+      'Every replicate-level metric summary reports the sample mean, sample standard deviation, min/max, count and a two-sided Student-t 95% interval for the mean. This interval is conditional on the chosen synthetic model and sampled replicates; it is not a confidence interval for a real city's outcome.',
+      'Paired counterfactual intervals use the within-replicate scenario-minus-baseline differences, preserving the matched design. Their uncertainty is likewise within-model and not external or causal validation.',
     ],
     scenarios,
     counterfactuals,
