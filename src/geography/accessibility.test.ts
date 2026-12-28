@@ -3,7 +3,7 @@ import { analyzeAccessibility, classifyServiceFeature } from './accessibility';
 import type { GeoDataset, GeoFeature } from './openstreetmap';
 
 const feature = (kind: GeoFeature['kind'], tags: Record<string, string>): GeoFeature => ({
-  id: 'fixture/' + Math.random().toString(36).slice(2),
+  id: 'fixture/service',
   kind,
   name: 'Fixture',
   tags,
