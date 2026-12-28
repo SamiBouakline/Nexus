@@ -380,3 +380,109 @@ export function compareAccessObservations(
     point.lat <= sampleBounds.north + latitudePadding &&
     point.lon >= sampleBounds.west - longitudePadding &&
     point.lon <= sampleBounds.east + longitudePadding;
+
+  const inArea = references.filter(bounds);
+  const pairs: AccessValidationResult['pairs'] = [];
+  let tooFarFromGrid = 0;
+  let noModelRoute = 0;
+
+  if (analysis.samples.length > 0) {
+    const projectionCenter = analysis.samples[0];
+    const bucketSizeM = Math.max(matchToleranceM, analysis.sampleSpacingM || matchToleranceM);
+    const sampleBuckets = new Map<string, AccessibilityAnalysis['samples']>();
+    for (const sample of analysis.samples) {
+      const position = project(sample, projectionCenter);
+      const key = Math.floor(position.x / bucketSizeM) + ':' + Math.floor(position.y / bucketSizeM);
+      const bucket = sampleBuckets.get(key) ?? [];
+      bucket.push(sample);
+      sampleBuckets.set(key, bucket);
+    }
+
+    for (const reference of inArea) {
+      const position = project(reference, projectionCenter);
+      const baseX = Math.floor(position.x / bucketSizeM);
+      const baseY = Math.floor(position.y / bucketSizeM);
+      const radius = Math.ceil(matchToleranceM / bucketSizeM) + 1;
+      let nearest: AccessibilityAnalysis['samples'][number] | null = null;
+      let nearestDistance = Infinity;
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        for (let dy = -radius; dy <= radius; dy += 1) {
+          for (const sample of sampleBuckets.get((baseX + dx) + ':' + (baseY + dy)) ?? []) {
+            const distanceM = haversineMeters(reference, { lat: sample.lat, lon: sample.lon });
+            if (distanceM < nearestDistance) {
+              nearestDistance = distanceM;
+              nearest = sample;
+            }
+          }
+        }
+      }
+      if (!nearest || nearestDistance > matchToleranceM) {
+        tooFarFromGrid += 1;
+        continue;
+      }
+      const distance = nearest.distancesM[reference.category];
+      if (distance === null) {
+        noModelRoute += 1;
+        continue;
+      }
+      const modelMinutes = distance / 1000 / analysis.walkingSpeedKph * 60;
+      pairs.push({
+        observationId: reference.id,
+        category: reference.category,
+        observedMinutes: reference.observedMinutes,
+        modelMinutes,
+        errorMinutes: modelMinutes - reference.observedMinutes,
+        gridOffsetM: nearestDistance,
+      });
+    }
+  } else {
+    tooFarFromGrid = inArea.length;
+  }
+
+  const errors = pairs.map((pair) => pair.errorMinutes);
+  const absoluteErrors = errors.map(Math.abs);
+  const maeMinutes = absoluteErrors.length
+    ? absoluteErrors.reduce((sum, value) => sum + value, 0) / absoluteErrors.length
+    : null;
+  const rmseMinutes = errors.length
+    ? Math.sqrt(errors.reduce((sum, value) => sum + value ** 2, 0) / errors.length)
+    : null;
+  const meanBiasMinutes = errors.length
+    ? errors.reduce((sum, value) => sum + value, 0) / errors.length
+    : null;
+  const medianAbsoluteErrorMinutes = percentile(absoluteErrors, 0.5);
+  const observed = pairs.map((pair) => pair.observedMinutes);
+  const predicted = pairs.map((pair) => pair.modelMinutes);
+  let pearsonCorrelation: number | null = null;
+  if (pairs.length >= 3) {
+    const observedMean = observed.reduce((sum, value) => sum + value, 0) / observed.length;
+    const predictedMean = predicted.reduce((sum, value) => sum + value, 0) / predicted.length;
+    const covariance = pairs.reduce(
+      (sum, _, index) => sum + (observed[index] - observedMean) * (predicted[index] - predictedMean),
+      0,
+    );
+    const observedVariance = observed.reduce((sum, value) => sum + (value - observedMean) ** 2, 0);
+    const predictedVariance = predicted.reduce((sum, value) => sum + (value - predictedMean) ** 2, 0);
+    if (observedVariance > 0 && predictedVariance > 0) {
+      pearsonCorrelation = covariance / Math.sqrt(observedVariance * predictedVariance);
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    matchToleranceM,
+    walkingSpeedKph: analysis.walkingSpeedKph,
+    inputCount: references.length,
+    observationsWithinArea: inArea.length,
+    observationsOutsideArea: references.length - inArea.length,
+    matched: pairs.length,
+    tooFarFromGrid,
+    noModelRoute,
+    maeMinutes,
+    rmseMinutes,
+    meanBiasMinutes,
+    medianAbsoluteErrorMinutes,
+    pearsonCorrelation,
+    pairs,
+  };
+}
