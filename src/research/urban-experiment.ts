@@ -74,7 +74,7 @@ export interface SensitivityResult {
 }
 
 export interface NetworkExperimentReport {
-  schemaVersion: 'nexus-network-report/1.0';
+  schemaVersion: 'nexus-network-report/1.1';
   generatedAt: string;
   dataset: {
     place: string;
