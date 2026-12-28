@@ -456,6 +456,12 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     if (!dataset) return;
     const collection = {
       type: 'FeatureCollection',
+      name: dataset.place,
+      source: 'OpenStreetMap',
+      attribution: '© OpenStreetMap contributors (ODbL).',
+      generatedAt: new Date().toISOString(),
+      datasetImportedAt: dataset.loadedAt,
+      bbox: [dataset.bounds.west, dataset.bounds.south, dataset.bounds.east, dataset.bounds.north],
       features: dataset.features.map((feature) => {
         const coordinates = feature.coordinates;
         const first = coordinates[0];
