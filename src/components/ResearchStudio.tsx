@@ -5,7 +5,7 @@ import type { CityState, ScenarioResult } from '../simulation/types';
 import { analyzeEnvironment } from '../geography/environment-model';
 import { buildSpatialEnvironment } from '../geography/spatial-environment';
 import type { SpatialEnvironmentView, SpatialLayerId } from '../geography/spatial-environment';
-import { fetchCityDataset, nearestStreetNode, shortestStreetRoute } from '../geography/openstreetmap';
+import { fetchCityDataset, nearestStreetNode, representativePoint, shortestStreetRoute } from '../geography/openstreetmap';
 import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
 import { ACCESSIBILITY_CATEGORIES } from '../geography/accessibility';
 import type { AccessibilityAnalysis, ServiceCategory } from '../geography/accessibility';
@@ -120,8 +120,9 @@ function CityMap({
     }>();
     for (const feature of dataset.features) {
       if (feature.kind !== 'amenity' || !amenityFilters.includes(amenityCategory(feature.tags))) continue;
-      const [lon, lat] = feature.coordinates[0] ?? [];
-      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+      const point = representativePoint(feature);
+      if (!point) continue;
+      const { lon, lat } = point;
       const x = project.x(lon);
       const y = project.y(lat);
       if (x < -cellSize || x > 800 + cellSize || y < -cellSize || y > 500 + cellSize) continue;
@@ -270,7 +271,9 @@ function CityMap({
         </g>;
       })}
       {selectedAmenity && (() => {
-        const [lon, lat] = selectedAmenity.coordinates[0];
+        const point = representativePoint(selectedAmenity);
+        if (!point) return null;
+        const { lon, lat } = point;
         const style = AMENITY_STYLE[amenityCategory(selectedAmenity.tags)];
         const sx = project.x(lon);
         const sy = project.y(lat);
