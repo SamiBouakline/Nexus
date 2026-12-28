@@ -59,20 +59,24 @@ export function representativePoint(feature: Pick<GeoFeature, 'coordinates'>): {
     const last = coordinates[coordinates.length - 1];
     const isClosedRing = Math.abs(first[0] - last[0]) < 1e-8 && Math.abs(first[1] - last[1]) < 1e-8;
     if (isClosedRing) {
+      const originLon = first[0];
+      const originLat = first[1];
       let twiceArea = 0;
-      let centroidLon = 0;
-      let centroidLat = 0;
+      let centroidX = 0;
+      let centroidY = 0;
       for (let index = 0; index < coordinates.length - 1; index += 1) {
-        const [lon1, lat1] = coordinates[index];
-        const [lon2, lat2] = coordinates[index + 1];
-        const cross = lon1 * lat2 - lon2 * lat1;
+        const x1 = coordinates[index][0] - originLon;
+        const y1 = coordinates[index][1] - originLat;
+        const x2 = coordinates[index + 1][0] - originLon;
+        const y2 = coordinates[index + 1][1] - originLat;
+        const cross = x1 * y2 - x2 * y1;
         twiceArea += cross;
-        centroidLon += (lon1 + lon2) * cross;
-        centroidLat += (lat1 + lat2) * cross;
+        centroidX += (x1 + x2) * cross;
+        centroidY += (y1 + y2) * cross;
       }
       if (Math.abs(twiceArea) > 1e-12) {
-        const lon = centroidLon / (3 * twiceArea);
-        const lat = centroidLat / (3 * twiceArea);
+        const lon = originLon + centroidX / (3 * twiceArea);
+        const lat = originLat + centroidY / (3 * twiceArea);
         if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
       }
     }
