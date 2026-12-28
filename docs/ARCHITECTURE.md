@@ -48,3 +48,21 @@ Larger scenario ensembles run in src/workers/experiment.worker.ts. Named researc
 The network engine is a separate model from Meridian. It uses the imported directed street graph for trip routes and keeps the same random trip population fixed across policy portfolios within each replicate. Walking and motor-accessible route graphs are built from OSM highway classes. A transit choice shares the motor-accessible graph with a distinct assumed speed; there is no GTFS ingestion in this version.
 
 The dataset fingerprint covers the directed nodes and edges used by the route engine. Reproducing a study requires preserving the corresponding OSM extract, because public map data can change after the original import.
+
+
+## External reference data and validation
+
+- src/geography/reference-data.ts: validates GeoJSON and extracts facility references from Point, MultiPoint, Polygon and MultiPolygon geometries. It enforces WGS84 coordinate ranges, declared CRS checks, 50 MB input and 10,000-record safeguards. Zipped Shapefiles are decoded with shpjs.
+- src/geography/reference-sources.ts: on-demand, bounding-envelope-clipped adapter for the City of Toronto Parks and Recreation Facilities ArcGIS FeatureServer. The source adapter is used only when the study boundary intersects Toronto.
+- src/geography/validation.ts: one-to-one category-aware maximum-cardinality facility matching, point-in-polygon and point-to-boundary comparison for polygon references, and observed-walking-time error statistics.
+- src/components/ValidationLaboratory.tsx: source metadata capture, native file import, official Toronto source fetch, CSV templates, result views and JSON reports.
+
+Reference records are kept in a separate validation input. They are never inserted into the OSM feature collection, so independently sourced evidence is not mislabelled as OSM content. Polygon matching is a point-to-polygon containment/distance test, not polygon IoU or boundary conflation.
+
+## Reproducible experiment design
+
+src/research/urban-experiment.ts precomputes deterministic sampling weights from nearby OSM buildings and amenities for the optional built-form demand proxy. The uniform design remains available as a baseline. The report fingerprint includes node coordinates, directed edge attributes, feature kinds, tags and feature geometry. Metric summaries include sample counts, standard deviations, minima/maxima and Student-t 95% intervals for the mean. These intervals describe the selected model ensemble, not uncertainty about a real city.
+
+## Portable workspace packages
+
+src/workspace/package.ts creates and validates the versioned .nexus.json package format. A SHA-256 checksum detects content changes before a workspace is imported. The UI creates a new local project on import rather than overwriting an existing ID. IndexedDB remains the only configured workspace store; there is no shared database, identity provider or cloud sync service in this deployment. A cloud backend must add authentication, per-user authorization, private storage, retention controls and rate limits before public sharing should be enabled.
