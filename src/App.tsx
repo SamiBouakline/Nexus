@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { CityMetrics, InterventionId, Layer, ScenarioResult, SimEvent } from './simulation/types';
 import { CityCanvas } from './components/CityCanvas';
+import { ResearchStudio } from './components/ResearchStudio';
 import { applyIntervention, createInitialState, INTERVENTIONS, runScenarioEnsemble, SCENARIOS, stepSimulation } from './simulation/engine';
 
 const initial = createInitialState();
@@ -154,7 +155,7 @@ export default function App() {
       <a className="brand-lockup" href="#" aria-label="NEXUS home"><span className="brand-mark"><Waypoints size={21} /></span>
         <span><b className="brand-name">NEXUS <i>/</i> FIELDNOTES</b><small className="brand-caption">AN EXPERIMENT IN LIVING SYSTEMS</small></span>
       </a>
-      <div className="topbar-center"><span className="live-indicator" /> WORLD 001 · THE MERIDIAN <i>/</i> MODEL 01 <small>v1.0.0</small></div>
+      <div className="topbar-center"><span className="live-indicator" /> WORLD 001 · THE MERIDIAN <i>/</i> MODEL 02 <small>v2.0.0</small></div>
       <div className="topbar-right"><span className="environment-tag">SANDBOX ENVIRONMENT</span><span className="avatar">NX</span></div>
     </header>
     <main className="main-content">
@@ -233,7 +234,8 @@ export default function App() {
           <div className="mode-bar"><i className="mode-car" style={{ width: state.metrics.carShare + '%' }} /><i className="mode-walk" style={{ width: walkShare + '%' }} /><i className="mode-transit" style={{ width: transitShare + '%' }} /></div>
         </section>
       </section>
-      <footer className="app-footer"><span>© 2026 NEXUS SIMULATION LAB</span><span>MODEL BUILD 1.0.0 <i>·</i> LOCAL SIMULATION <i>·</i> NO EXTERNAL DATA</span><span>BUILT FOR EXPERIMENTATION</span></footer>
+      <ResearchStudio state={state} onRestoreState={(next) => { setRunning(false); setState(next); setHistory([next.metrics]); setScenarioId('custom'); setResults(null); }} />
+      <footer className="app-footer"><span>© 2026 NEXUS SIMULATION LAB</span><span>MODEL BUILD 2.0.0 <i>·</i> OPEN GEOGRAPHIC DATA <i>·</i> LOCAL-FIRST WORKSPACE</span><span>BUILT FOR EXPERIMENTATION</span></footer>
     </main>
     {results && <Modal results={results} close={() => setResults(null)} />}
   </div>;

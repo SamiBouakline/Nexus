@@ -62,3 +62,22 @@ The reported spread describes sensitivity to the selected synthetic starting pop
 ## Known simplifications
 
 The current version does not model route choice under heterogeneous travel time, road capacities, actual transit schedules, pedestrian barriers, spatially explicit zoning regulation, household budgets, employment matching, demographic change, pollution dispersion, accessibility for disabled travellers, or calibration against observational data. These are explicit future research directions, not hidden assumptions.
+
+
+## Open geographic data layer
+
+The research workbench can geocode a user-entered place with Nominatim and request a compact bounding-box extract from the public OpenStreetMap Overpass API. It imports mapped road ways, building footprints, green-space polygons, and amenity points. The street graph is assembled from shared OSM way geometry, with one-way direction preserved where tags specify it. A weighted Dijkstra search can favour walking-oriented, driving-oriented, or balanced streets. These are geometry-based routes, not live traffic ETAs or transit itineraries.
+
+The imported extract is a separate geographic evidence layer. It does not automatically calibrate the synthetic Meridian population or turn its metrics into city forecasts. OpenStreetMap coverage is uneven and public endpoints can be rate-limited or temporarily unavailable. Data is loaded only after the user requests a place.
+
+## Heterogeneous mobility agents
+
+Each synthetic trip now receives a deterministic behavioural profile: commuter, care-related, visitor, or delivery-oriented. Profiles vary in car preference, transit affinity, walking tolerance, cost sensitivity, schedule flexibility, and an accessibility-related constraint. A softmax-style utility choice converts those preferences into a mode. Congestion delay is moderated by schedule flexibility, and walking speed is lower for profiles with an accessibility need. These are designed heterogeneity controls, not demographic estimates or empirically fitted behaviour.
+
+## Environmental morphology proxies
+
+When an OSM extract is loaded, NEXUS calculates green and building coverage, street-network density, and amenity density, then combines them into relative heat-exposure, street-noise, walkability, and canopy proxy indices. Policy interventions can shift selected proxy scores to illustrate direction-of-change assumptions. These are not measured environmental conditions, sensor readings, decibel values, canopy inventories, or pollution-dispersion outputs.
+
+## Reproducibility and local research workspaces
+
+The experiment panel lets the user select independent replicate count and simulation horizon. Experiments execute inside a Web Worker to keep the interface responsive. The runner reports means and sample standard deviations across independent deterministic seeds. Outputs can be exported as CSV. Named workspaces—including the simulation state, imported OSM extract, and latest experiment results—are stored in browser IndexedDB and can be restored or deleted. This is local persistence only; it does not provide server-side accounts, cross-device sync, or multi-user collaboration.

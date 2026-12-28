@@ -1,0 +1,249 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, ArrowDownToLine, BookmarkPlus, Building2, CloudDownload, Database, Footprints, Leaf, MapPinned, Play, Route, Save, Trash2, Trees, Users, X } from 'lucide-react';
+import type { CityState, ScenarioResult } from '../simulation/types';
+import { analyzeEnvironment } from '../geography/environment-model';
+import { fetchCityDataset, nearestStreetNode, shortestStreetRoute } from '../geography/openstreetmap';
+import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
+import { deleteProject, listProjects, saveProject } from '../workspace/projects';
+import type { WorkspaceProject } from '../workspace/projects';
+
+interface Props { state: CityState; onRestoreState: (state: CityState) => void; }
+
+function downloadFile(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const anchor = document.createElement('a');
+  anchor.href = url; anchor.download = name;
+  document.body.appendChild(anchor); anchor.click(); anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+function MetricTile({ label, value, suffix = '', icon }: { label: string; value: number; suffix?: string; icon: React.ReactNode }) {
+  return <div className="research-metric"><span className="research-metric-icon">{icon}</span><span className="research-metric-label">{label}</span><strong>{value.toFixed(1)}<small>{suffix}</small></strong></div>;
+}
+
+function CityMap({ dataset, onRouteChange, route }: { dataset: GeoDataset; onRouteChange: (lat: number, lon: number) => void; route: string[] }) {
+  const points = useMemo(() => {
+    const b = dataset.bounds;
+    const x = (lon: number) => 28 + ((lon - b.west) / (b.east - b.west)) * 744;
+    const y = (lat: number) => 472 - ((lat - b.south) / (b.north - b.south)) * 444;
+    return { x, y };
+  }, [dataset]);
+  const nodeMap = useMemo(() => new Map(dataset.nodes.map((node) => [node.id, node])), [dataset]);
+  const routePoints = route.map((id) => nodeMap.get(id)).filter((node): node is NonNullable<typeof node> => Boolean(node));
+  const roadFeatures = dataset.features.filter((f) => f.kind === 'road').slice(0, 1900);
+  const polygons = dataset.features.filter((f) => (f.kind === 'green' || f.kind === 'building') && f.coordinates.length > 2).slice(0, 550);
+  const amenities = dataset.features.filter((f) => f.kind === 'amenity').slice(0, 400);
+  const selectPoint = (event: React.MouseEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const px = (event.clientX - rect.left) / rect.width;
+    const py = (event.clientY - rect.top) / rect.height;
+    onRouteChange(dataset.bounds.north - py * (dataset.bounds.north - dataset.bounds.south), dataset.bounds.west + px * (dataset.bounds.east - dataset.bounds.west));
+  };
+  return <svg className="osm-map" viewBox="0 0 800 500" role="img" aria-label={'OpenStreetMap street and land-use data for ' + dataset.place} onClick={selectPoint}>
+    <defs><pattern id="osm-grid" width="38" height="38" patternUnits="userSpaceOnUse"><path d="M 38 0 L 0 0 0 38" fill="none" stroke="rgba(198,217,189,.045)" strokeWidth="1" /></pattern></defs>
+    <rect width="800" height="500" fill="#101a16" /><rect width="800" height="500" fill="url(#osm-grid)" />
+    {polygons.map((feature) => <polygon key={feature.id} points={feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ')} fill={feature.kind === 'green' ? 'rgba(125,178,113,.30)' : 'rgba(152,169,153,.13)'} stroke={feature.kind === 'green' ? 'rgba(177,219,134,.55)' : 'rgba(200,216,200,.18)'} strokeWidth=".8" />)}
+    {roadFeatures.map((feature) => {
+      const highway = feature.tags.highway ?? '';
+      const major = ['motorway', 'trunk', 'primary', 'secondary'].includes(highway);
+      return <polyline key={feature.id} points={feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ')} fill="none" stroke={major ? '#d6d2ad' : '#85978b'} strokeOpacity={major ? '.82' : '.48'} strokeWidth={major ? 2.5 : 1.1} strokeLinecap="round" strokeLinejoin="round" />;
+    })}
+    {amenities.map((feature) => { const [lon, lat] = feature.coordinates[0]; return <circle key={feature.id} cx={points.x(lon)} cy={points.y(lat)} r="2.3" fill="#e8c887" opacity=".85" />; })}
+    {routePoints.length > 1 && <polyline points={routePoints.map((node) => points.x(node.lon) + ',' + points.y(node.lat)).join(' ')} fill="none" stroke="#d5ef79" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".92" />}
+    {routePoints.length > 1 && <>
+      <circle cx={points.x(routePoints[0].lon)} cy={points.y(routePoints[0].lat)} r="7" fill="#85d5b6" stroke="#101a16" strokeWidth="3" />
+      <circle cx={points.x(routePoints[routePoints.length - 1].lon)} cy={points.y(routePoints[routePoints.length - 1].lat)} r="7" fill="#ff9b73" stroke="#101a16" strokeWidth="3" />
+    </>}
+    <text x="18" y="24" fill="#a6b59f" fontSize="10" letterSpacing="1.5">OPENSTREETMAP · GEOMETRY VIEW</text>
+    <text x="782" y="484" textAnchor="end" fill="#899a8c" fontSize="9">CLICK TWICE TO SET ROUTE ENDPOINTS</text>
+  </svg>;
+}
+
+export function ResearchStudio({ state, onRestoreState }: Props) {
+  const [placeQuery, setPlaceQuery] = useState('Toronto, Canada');
+  const [dataset, setDataset] = useState<GeoDataset | null>(null);
+  const [loadingMap, setLoadingMap] = useState(false);
+  const [mapError, setMapError] = useState('');
+  const [origin, setOrigin] = useState<string | null>(null);
+  const [destination, setDestination] = useState<string | null>(null);
+  const [routeMode, setRouteMode] = useState<RouteMode>('balanced');
+  const [projectName, setProjectName] = useState('Meridian research');
+  const [projects, setProjects] = useState<WorkspaceProject[]>([]);
+  const [selectedProject, setSelectedProject] = useState('');
+  const [storageError, setStorageError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [replicates, setReplicates] = useState(16);
+  const [horizon, setHorizon] = useState(360);
+  const [experimentState, setExperimentState] = useState<'idle' | 'running' | 'error'>('idle');
+  const [experimentError, setExperimentError] = useState('');
+  const [experimentResults, setExperimentResults] = useState<ScenarioResult[] | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    listProjects().then((items) => { if (alive) setProjects(items); }).catch((error: unknown) => {
+      if (alive) setStorageError(error instanceof Error ? error.message : 'Local project storage is unavailable.');
+    });
+    return () => { alive = false; };
+  }, []);
+
+  const route = useMemo(() => dataset && origin && destination ? shortestStreetRoute(dataset, origin, destination, routeMode) : [], [dataset, origin, destination, routeMode]);
+  const routeDistance = useMemo(() => {
+    if (!dataset || route.length < 2) return 0;
+    const edges = new Map<string, number>();
+    dataset.edges.forEach((edge) => edges.set(edge.from + '>' + edge.to, edge.distanceM));
+    return route.slice(0, -1).reduce((sum, id, index) => sum + (edges.get(id + '>' + route[index + 1]) ?? 0), 0);
+  }, [dataset, route]);
+  const environment = useMemo(() => dataset ? analyzeEnvironment(dataset, state) : null, [dataset, state.interventions]);
+
+  const loadMap = async () => {
+    setLoadingMap(true); setMapError(''); setNotice(''); setOrigin(null); setDestination(null);
+    try {
+      const loaded = await fetchCityDataset(placeQuery);
+      setDataset(loaded);
+      setNotice('Loaded ' + loaded.stats.roads + ' road features and ' + loaded.stats.networkNodes.toLocaleString() + ' graph nodes from OpenStreetMap.');
+    } catch (error) {
+      setMapError(error instanceof Error ? error.message : 'Could not load geographic data.');
+    } finally { setLoadingMap(false); }
+  };
+
+  const chooseRoutePoint = (lat: number, lon: number) => {
+    if (!dataset) return;
+    const nearest = nearestStreetNode(dataset, lat, lon);
+    if (!nearest) return;
+    if (!origin || destination) { setOrigin(nearest.id); setDestination(null); }
+    else setDestination(nearest.id);
+  };
+
+  const saveCurrentProject = async () => {
+    const name = projectName.trim();
+    if (!name) { setStorageError('Give this project a name before saving.'); return; }
+    setStorageError('');
+    try {
+      const existing = projects.find((project) => project.name.toLowerCase() === name.toLowerCase());
+      const project: WorkspaceProject = {
+        id: existing?.id ?? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : 'project-' + Date.now()),
+        name, updatedAt: new Date().toISOString(), state, dataset, experiments: experimentResults,
+      };
+      await saveProject(project);
+      const items = await listProjects();
+      setProjects(items); setSelectedProject(project.id); setNotice('Workspace saved locally on this browser.');
+    } catch (error) { setStorageError(error instanceof Error ? error.message : 'Could not save this project.'); }
+  };
+
+  const loadProject = () => {
+    const project = projects.find((item) => item.id === selectedProject);
+    if (!project) return;
+    onRestoreState(project.state); setDataset(project.dataset); setExperimentResults(project.experiments);
+    setOrigin(null); setDestination(null); setProjectName(project.name);
+    setNotice('Restored "' + project.name + '" from this browser.');
+  };
+
+  const removeProject = async () => {
+    if (!selectedProject) return;
+    try {
+      await deleteProject(selectedProject); setProjects(await listProjects()); setSelectedProject('');
+      setNotice('Saved workspace deleted from this browser.');
+    } catch (error) { setStorageError(error instanceof Error ? error.message : 'Could not delete this project.'); }
+  };
+
+  const runExperiments = () => {
+    setExperimentState('running'); setExperimentError('');
+    const worker = new Worker(new URL('../workers/experiment.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<{ type: string; results?: ScenarioResult[]; message?: string }>) => {
+      worker.terminate();
+      if (event.data.type === 'success' && event.data.results) { setExperimentResults(event.data.results); setExperimentState('idle'); }
+      else { setExperimentError(event.data.message ?? 'Experiment failed.'); setExperimentState('error'); }
+    };
+    worker.onerror = () => { worker.terminate(); setExperimentError('The experiment worker stopped unexpectedly.'); setExperimentState('error'); };
+    worker.postMessage({ type: 'run', replicates, steps: horizon, baseSeed: 20261227 });
+  };
+
+  const exportGeoJson = () => {
+    if (!dataset) return;
+    const collection = {
+      type: 'FeatureCollection',
+      features: dataset.features.map((feature) => ({
+        type: 'Feature', id: feature.id,
+        properties: { kind: feature.kind, name: feature.name, ...feature.tags },
+        geometry: feature.kind === 'amenity' ? { type: 'Point', coordinates: feature.coordinates[0] }
+          : { type: feature.coordinates.length > 2 && feature.kind !== 'road' ? 'Polygon' : 'LineString', coordinates: feature.kind !== 'road' && feature.coordinates.length > 2 ? [feature.coordinates] : feature.coordinates },
+      })),
+    };
+    downloadFile('nexus-' + dataset.place.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.geojson', JSON.stringify(collection, null, 2), 'application/geo+json');
+  };
+
+  const exportCsv = () => {
+    if (!experimentResults) return;
+    const columns = ['scenario', 'replicates', 'traffic_mean', 'traffic_sd', 'commute_mean', 'commute_sd', 'air_quality_mean', 'air_quality_sd', 'livability_mean', 'livability_sd', 'economic_activity_mean', 'economic_activity_sd'];
+    const rows = experimentResults.map((item) => [
+      '"' + item.scenario.replace(/"/g, '""') + '"', item.replicates ?? replicates,
+      item.metrics.traffic, item.uncertainty?.traffic ?? 0, item.metrics.commute, item.uncertainty?.commute ?? 0,
+      item.metrics.airQuality, item.uncertainty?.airQuality ?? 0, item.metrics.livability, item.uncertainty?.livability ?? 0,
+      item.metrics.economicActivity, item.uncertainty?.economicActivity ?? 0,
+    ].join(','));
+    downloadFile('nexus-scenario-experiment.csv', [columns.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
+  };
+
+  return <section className="research-studio">
+    <div className="research-heading">
+      <div><span className="research-kicker">NEXUS / RESEARCH WORKBENCH</span><h2>From a schematic city to <em>real urban fabric.</em></h2><p>Bring in public street geometry, inspect local environmental proxies, test behavioural differences, and keep research sessions as reusable workspaces.</p></div>
+      <span className="research-version"><Database size={13} /> DATA / MODEL / EXPERIMENTS</span>
+    </div>
+    <div className="research-grid">
+      <section className="panel research-panel geo-panel">
+        <div className="research-panel-head"><span className="research-head-icon"><MapPinned size={17} /></span><span><b>01 / Geographic ingestion</b><small>OPENSTREETMAP · LIVE PUBLIC DATA</small></span><span className="research-source-tag">OSM</span></div>
+        <div className="geo-search-row"><label className="sr-only" htmlFor="nexus-place">City or neighbourhood</label><input id="nexus-place" value={placeQuery} onChange={(event) => setPlaceQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void loadMap(); }} placeholder="City or neighbourhood" /><button onClick={() => void loadMap()} disabled={loadingMap || placeQuery.trim().length < 2}>{loadingMap ? 'Loading…' : 'Load map'}</button></div>
+        {mapError && <p className="research-error" role="alert">{mapError}</p>}
+        {notice && <p className="research-notice" role="status">{notice}</p>}
+        {dataset ? <>
+          <div className="osm-map-wrap"><CityMap dataset={dataset} onRouteChange={chooseRoutePoint} route={route} /></div>
+          <div className="geo-stats">
+            <span><b>{dataset.stats.roads.toLocaleString()}</b><small>ROAD WAYS</small></span><span><b>{dataset.stats.buildings.toLocaleString()}</b><small>BUILDINGS</small></span>
+            <span><b>{dataset.stats.greenSpaces.toLocaleString()}</b><small>GREEN AREAS</small></span><span><b>{dataset.stats.amenities.toLocaleString()}</b><small>AMENITIES</small></span>
+          </div>
+          <div className="route-controls"><label>ROUTE WEIGHTING<select value={routeMode} onChange={(event) => setRouteMode(event.target.value as RouteMode)}><option value="balanced">Balanced shortest path</option><option value="walk">Walking-oriented</option><option value="drive">Driving-oriented</option></select></label><button className="subtle-action" onClick={() => { setOrigin(null); setDestination(null); }}><X size={12} /> Clear route</button></div>
+          <div className="route-status"><Route size={14} /><span>{!origin ? 'Select a start point on the map.' : !destination ? 'Start selected. Select a second point.' : route.length ? route.length + ' network nodes · ' + (routeDistance / 1000).toFixed(2) + ' km model route.' : 'No connected route found for this mode.'}</span></div>
+          <div className="geo-actions"><button className="subtle-action" onClick={exportGeoJson}><CloudDownload size={13} /> Export GeoJSON</button><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></div>
+        </> : <div className="geo-empty"><MapPinned size={27} /><b>Load a real neighbourhood</b><span>Searches a compact local window and imports streets, building footprints, parks and amenity points. No API key required.</span></div>}
+      </section>
+
+      <section className="panel research-panel env-panel">
+        <div className="research-panel-head"><span className="research-head-icon"><Leaf size={17} /></span><span><b>02 / Environmental systems</b><small>GEOMETRY-DERIVED INDICATORS</small></span></div>
+        {environment ? <>
+          <div className="env-metrics">
+            <MetricTile label="URBAN HEAT EXPOSURE" value={environment.heatExposure} suffix="/100" icon={<Activity size={14} />} />
+            <MetricTile label="STREET NOISE EXPOSURE" value={environment.noiseExposure} suffix="/100" icon={<Activity size={14} />} />
+            <MetricTile label="WALKABILITY PROXY" value={environment.walkability} suffix="/100" icon={<Footprints size={14} />} />
+            <MetricTile label="CANOPY PROXY" value={environment.canopyProxy} suffix="/100" icon={<Trees size={14} />} />
+          </div>
+          <div className="env-breakdown"><span><small>GREEN COVERAGE</small><b>{environment.greenCoverage}%</b></span><span><small>BUILDING COVERAGE</small><b>{environment.buildingCoverage}%</b></span><span><small>ROAD DENSITY</small><b>{environment.roadDensity} km/km²</b></span><span><small>AMENITY DENSITY</small><b>{environment.amenityDensity}/km²</b></span></div>
+          <div className="research-method-note"><Leaf size={14} /><p>These are comparative morphology proxies estimated from mapped geometry—not measured temperature, decibels, tree canopy surveys, or pollution observations. Active greenway and pedestrian policies shift the illustrative indices.</p></div>
+        </> : <div className="geo-empty compact-empty"><Trees size={24} /><b>Awaiting geographic data</b><span>Load an OSM extract to calculate local geometry indicators.</span></div>}
+      </section>
+
+      <section className="panel research-panel experiment-panel">
+        <div className="research-panel-head"><span className="research-head-icon"><Activity size={17} /></span><span><b>03 / Experiment laboratory</b><small>REPRODUCIBLE MONTE CARLO RUNS</small></span></div>
+        <p className="research-description">Replay each of the four policy portfolios against independent seeded populations. Sample spread is shown as standard deviation.</p>
+        <div className="experiment-inputs"><label>INDEPENDENT REPLICATES<select value={replicates} onChange={(event) => setReplicates(Number(event.target.value))}><option value={8}>8</option><option value={16}>16</option><option value={32}>32</option><option value={48}>48</option><option value={64}>64</option></select></label><label>SIMULATION HORIZON<select value={horizon} onChange={(event) => setHorizon(Number(event.target.value))}><option value={180}>180 ticks</option><option value={360}>360 ticks</option><option value={720}>720 ticks</option><option value={1200}>1,200 ticks</option></select></label></div>
+        <button className="research-primary-action" onClick={runExperiments} disabled={experimentState === 'running'}>{experimentState === 'running' ? <><Activity size={14} className="spinning-icon" /> Running in background worker…</> : <><Play size={14} /> Run {replicates} × 4 experiments</>}</button>
+        {experimentError && <p className="research-error">{experimentError}</p>}
+        {experimentResults && <>
+          <div className="experiment-result-head"><span>RESULTS / MEAN ± SD</span><button className="subtle-action" onClick={exportCsv}><ArrowDownToLine size={13} /> CSV</button></div>
+          <div className="experiment-results">{experimentResults.map((item) => <div className="experiment-result" key={item.scenario}><b>{item.scenario}</b><span>Traffic {item.metrics.traffic.toFixed(1)} ± {(item.uncertainty?.traffic ?? 0).toFixed(1)}</span><span>Commute {item.metrics.commute.toFixed(1)} ± {(item.uncertainty?.commute ?? 0).toFixed(1)}m</span><span>Livability {item.metrics.livability.toFixed(1)} ± {(item.uncertainty?.livability ?? 0).toFixed(1)}</span></div>)}</div>
+          <p className="experiment-footnote">Replicates: {experimentResults[0]?.replicates ?? replicates} · Horizon: {horizon} ticks · Fixed base seed 20261227.</p>
+        </>}
+      </section>
+
+      <section className="panel research-panel workspace-panel">
+        <div className="research-panel-head"><span className="research-head-icon"><Save size={17} /></span><span><b>04 / Project workspace</b><small>LOCAL-FIRST PERSISTENCE · INDEXEDDB</small></span></div>
+        <p className="research-description">Save the live simulation, imported city geometry and experiment output together as a named research project on this browser.</p>
+        <label className="workspace-label">PROJECT NAME<input value={projectName} onChange={(event) => setProjectName(event.target.value)} maxLength={70} placeholder="Name this workspace" /></label>
+        <button className="research-primary-action" onClick={() => void saveCurrentProject()}><BookmarkPlus size={14} /> Save current workspace</button>
+        <div className="saved-project-row"><label>SAVED WORKSPACES<select value={selectedProject} onChange={(event) => setSelectedProject(event.target.value)}><option value="">Choose a saved project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name} · {new Date(project.updatedAt).toLocaleDateString()}</option>)}</select></label><button onClick={loadProject} disabled={!selectedProject}>Restore</button><button className="delete-project-button" onClick={() => void removeProject()} disabled={!selectedProject} aria-label="Delete selected project"><Trash2 size={14} /></button></div>
+        {storageError && <p className="research-error">{storageError}</p>}
+        <p className="workspace-footnote"><Users size={13} /> Stored locally in this browser profile. Cloud sync, shared accounts and multi-user collaboration are not configured yet.</p>
+      </section>
+    </div>
+    <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
+  </section>;
+}

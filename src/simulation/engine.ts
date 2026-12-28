@@ -9,6 +9,7 @@ import type {
   SimEvent,
   VehicleAgent,
 } from './types';
+import { chooseAgentMode, createAgentProfile } from './agent-behaviour';
 
 export const GRID = { columns: 12, rows: 8 } as const;
 export const INITIAL_BUDGET = 48;
@@ -95,19 +96,21 @@ function createTrip(id: number, seed: number, interventions: Intervention[]): [V
   [nextSeed, value] = random(nextSeed);
   let destination = Math.floor(value * GRID.columns * GRID.rows);
   if (destination === start) destination = (destination + 17) % (GRID.columns * GRID.rows);
+  const generated = createAgentProfile(nextSeed);
+  nextSeed = generated.seed;
   [nextSeed, value] = random(nextSeed);
-  let carProbability = 0.53;
-  if (has(interventions, 'rapid-transit')) carProbability -= 0.17;
-  if (has(interventions, 'pedestrian-core')) carProbability -= 0.08;
-  if (has(interventions, 'mixed-use')) carProbability -= 0.06;
-  if (has(interventions, 'congestion-pricing')) carProbability -= 0.12;
-  const walkProbability = 0.25 + (has(interventions, 'pedestrian-core') ? 0.1 : 0) + (has(interventions, 'mixed-use') ? 0.08 : 0);
-  const mode: VehicleAgent['mode'] = value < Math.max(0.12, carProbability)
-    ? 'car'
-    : value < Math.max(0.12, carProbability) + walkProbability ? 'walk' : 'transit';
-  [nextSeed, value] = random(nextSeed);
-  const purpose = purposes[Math.floor(value * purposes.length)];
-  return [{ id, mode, route: shortestPath(start, destination), segmentIndex: 0, progress: 0, purpose }, nextSeed];
+  const profile = generated.profile;
+  const mode = chooseAgentMode(profile, interventions.map((item) => item.id), value);
+  const purpose: VehicleAgent['purpose'] = profile.group === 'delivery' ? 'shopping' : profile.group === 'care' ? 'leisure' : profile.group === 'visitor' ? 'leisure' : 'work';
+  return [{
+    id,
+    mode,
+    route: shortestPath(start, destination),
+    segmentIndex: 0,
+    progress: 0,
+    purpose,
+    profile,
+  }, nextSeed];
 }
 
 function createBusinesses(): Business[] {
@@ -213,8 +216,8 @@ export function stepSimulation(state: CityState): CityState {
     const load = occupancy.get(key) ?? 0;
     const baseSpeed = updated.mode === 'transit'
       ? (has(state.interventions, 'rapid-transit') ? 0.48 : 0.34)
-      : updated.mode === 'walk' ? 0.16 : 0.3;
-    const penalty = updated.mode === 'car' ? 1 + Math.max(0, load - 2) * 0.17 : 1;
+      : updated.mode === 'walk' ? (updated.profile.accessibilityNeed ? 0.12 : 0.16) : 0.3;
+    const penalty = updated.mode === 'car' ? 1 + Math.max(0, load - 2) * 0.17 * (1 - updated.profile.scheduleFlexibility * 0.22) : 1;
     updated.progress += baseSpeed / penalty;
     if (updated.progress >= 1) {
       updated.progress -= 1;

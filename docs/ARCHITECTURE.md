@@ -25,3 +25,14 @@ The build runs strict TypeScript checking before Vite produces the static applic
 ## Deployment
 
 The project is a browser-only Vite app. Import the repository into Vercel; `vercel.json` sets the build command and `dist` output. No secret environment variables or server-side services are required.
+
+
+## Research workbench boundaries
+
+The OpenStreetMap connector is isolated in src/geography/openstreetmap.ts. It performs an explicit place search, obtains a small map extract, normalizes OSM ways into features and a directed street graph, and exposes routing operations separately from simulation state. The UI can render that dataset and export it as GeoJSON. External services are not called by the simulation engine.
+
+The environmental proxy layer is a pure calculation over a geographic dataset and selected policy interventions. It deliberately labels outputs as proxies and does not represent sensor or observation ingestion.
+
+Traveller behavioural profiles are generated from the deterministic PRNG stream and carried with each agent. The mode-choice function is pure, making its intervention response testable.
+
+Larger scenario ensembles run in src/workers/experiment.worker.ts. Named research sessions use browser IndexedDB through src/workspace/projects.ts. Neither service currently depends on a hosted database, identity provider, or serverless simulation backend.
