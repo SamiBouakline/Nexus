@@ -23,6 +23,13 @@ describe('service classification', () => {
     expect(classifyServiceFeature(feature('green', { landuse: 'grass' }))).toBeNull();
     expect(classifyServiceFeature(feature('green', { landuse: 'forest' }))).toBeNull();
   });
+
+  it('separates community facilities from healthcare and recognizes specialist OSM service tags', () => {
+    expect(classifyServiceFeature(feature('amenity', { amenity: 'social_facility' }))).toBe('community');
+    expect(classifyServiceFeature(feature('amenity', { amenity: 'social_facility', social_facility: 'nursing_home' }))).toBe('healthcare');
+    expect(classifyServiceFeature(feature('amenity', { shop: 'butcher' }))).toBe('groceries');
+    expect(classifyServiceFeature(feature('amenity', { railway: 'platform' }))).toBe('transit');
+  });
 });
 
 describe('network accessibility analysis', () => {
@@ -59,6 +66,10 @@ describe('network accessibility analysis', () => {
     expect(result.summaries.healthcare.coverageWithin10MinPct).toBeNull();
     expect(result.samples.length).toBeGreaterThan(0);
     expect(result.samples.every((sample) => sample.distancesM.groceries === null || sample.distancesM.groceries >= 0)).toBe(true);
+    expect(result.summaries.groceries.coverageWithin5MinPct!).toBeLessThanOrEqual(result.summaries.groceries.coverageWithin10MinPct!);
+    expect(result.summaries.groceries.coverageWithin10MinPct!).toBeLessThanOrEqual(result.summaries.groceries.coverageWithin15MinPct!);
+    expect(result.datasetImportedAt).toBe(dataset.loadedAt);
+    expect(result.attribution).toContain('OpenStreetMap');
     expect(result.networkMethod).toContain('Dijkstra');
   });
 
