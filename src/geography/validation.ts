@@ -1,4 +1,5 @@
-import { classifyServiceFeature, representativePoint } from './openstreetmap';
+import { representativePoint } from './openstreetmap';
+import { classifyServiceFeature } from './accessibility';
 import type { GeoDataset, GeoFeature } from './openstreetmap';
 import type { AccessibilityAnalysis, ServiceCategory } from './accessibility';
 
@@ -243,6 +244,8 @@ interface ProjectedFacility {
   category: ValidationCategory;
   x: number;
   y: number;
+  lat: number;
+  lon: number;
 }
 
 function project(point: { lat: number; lon: number }, center: { lat: number; lon: number }) {
