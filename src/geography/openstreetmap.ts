@@ -41,7 +41,6 @@ interface OSMElement {
   geometry?: { lat: number; lon: number }[];
 }
 interface OverpassResponse { elements: OSMElement[] }
-interface GeocodeResult { lat: string; lon: string; display_name: string }
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const pointId = (lat: number, lon: number) => lat.toFixed(6) + ':' + lon.toFixed(6);
