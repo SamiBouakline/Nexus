@@ -150,107 +150,71 @@ export default function App() {
   const walkShare = state.agents.filter((a) => a.mode === 'walk').length / Math.max(1, state.agents.length) * 100;
   const transitShare = state.agents.filter((a) => a.mode === 'transit').length / Math.max(1, state.agents.length) * 100;
 
-  return <div className="app-shell">
-    <header className="topbar">
-      <a className="brand-lockup" href="#" aria-label="NEXUS home"><span className="brand-mark"><Waypoints size={21} /></span>
-        <span><b className="brand-name">NEXUS <i>/</i> FIELDNOTES</b><small className="brand-caption">NOTES ON HOW CITIES WORK</small></span>
-      </a>
-      <nav className="topbar-center atlas-nav" aria-label="Main navigation"><a href="#atlas">THE ATLAS</a><a href="#readings">READINGS</a><a href="#interventions">POLICY DESK</a><a href="#research">RESEARCH</a></nav>
-      <div className="topbar-right"><span className="environment-tag">SANDBOX ENVIRONMENT</span><span className="avatar">NX</span></div>
+  return <div className="app-shell atlas-application">
+    <header className="topbar atlas-topbar">
+      <a className="brand-lockup atlas-brand" href="#" aria-label="NEXUS home"><span className="atlas-monogram">N<span>×</span></span><span><b className="brand-name">NEXUS <i>/</i> URBAN SYSTEMS</b><small className="brand-caption">AN EXPERIMENTAL FIELD ATLAS</small></span></a>
+      <nav className="atlas-nav" aria-label="Main navigation"><a href="#atlas"><span>01</span> ATLAS</a><a href="#readings"><span>02</span> READOUT</a><a href="#interventions"><span>03</span> POLICY</a><a href="#research"><span>04</span> FIELDWORK</a></nav>
+      <div className="atlas-top-meta"><span className="atlas-live-dot" /> <span>LOCAL MODEL</span><i /> <span>REV. 04</span></div>
     </header>
-    <main className="main-content">
-      <section className="page-heading fieldnote-hero">
-        <div className="hero-copy">
-          <div className="breadcrumb"><span>FIELDNOTES</span><span>/</span><span>URBAN SYSTEMS</span><span>/</span><b>MERIDIAN, 001</b></div>
-          <div className="hero-overline"><span className="hero-rule" /> AN ATLAS OF POSSIBLE CITIES <span className="hero-edition">VOL. 01 / 2026</span></div>
-          <h1>A city is a draft.<br /><em>We keep editing.</em></h1>
-          <p>NEXUS is a place to pull an urban system apart, change one of its rules, and watch the consequences move through the whole.</p>
-        </div>
-        <aside className="hero-margin" aria-label="Field note metadata">
-          <div className="hero-margin-number">01<span>/</span>04</div>
-          <div className="hero-margin-copy"><span>THE SPECIMEN</span><b>Meridian</b><small>A synthetic city model<br />with a real-world lens.</small></div>
-          <div className="clock-card"><span className="clock-icon"><Clock3 size={17} /></span><span><small>MODEL TIME</small><b>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')} <i>·</i> {clock}</b></span><span className="clock-tick">T+{String(state.tick).padStart(4, '0')}</span></div>
-        </aside>
-        <div className="hero-folio" aria-hidden="true">N° 001</div>
-      </section>
-
-      <div className="section-annotation"><span>01 — THE CITY, IN MOTION</span><i /> <span>SELECT A DISTRICT / CHANGE A LAYER / RUN THE CLOCK</span></div>
-
-      <section className="workspace-grid"><div className="map-column">
-        <section className="panel map-panel" id="atlas">
-          <div className="panel-heading map-heading"><div className="panel-title-group"><span className="panel-icon"><MapPin size={17} /></span><span><h2>Meridian / street fabric</h2><p>96 NODES <i>·</i> 5 DISTRICTS <i>·</i> MODEL 01</p></span></div>
-            <div className="map-heading-right"><span className="model-status"><i /> ENGINE ONLINE</span><button className="export-button" onClick={exportState}><Download size={13} /> EXPORT STATE</button></div>
-          </div>
-          <div className="map-toolbar"><div className="layer-tabs" role="tablist" aria-label="Map layers">{layerOptions.map((option) =>
-            <button key={option.id} role="tab" aria-selected={layer === option.id} className={layer === option.id ? 'active' : ''} onClick={() => setLayer(option.id)}>{option.label}</button>)}</div>
-            <span className="map-coordinate">GRID REF. NX–{String(state.tick % 999).padStart(3, '0')}</span>
-          </div>
-          <div className="map-stage"><CityCanvas state={state} layer={layer} selectedDistrict={district} onSelectDistrict={setDistrict} />
-            <div className="map-overlay top-left"><span>⌖</span> POPULATION IN MOTION</div><div className="map-overlay top-right"><i /> {layer.toUpperCase()} LAYER</div>
-            <div className="map-overlay bottom-left">ACTIVE AGENTS <b>{state.metrics.activeTrips}</b><i>·</i> NETWORK NODES <b>96</b></div>
-          </div>
-          <div className="map-legend"><div className="legend-items"><span><i className="legend-dot car" />Private vehicle</span><span><i className="legend-dot transit" />Transit rider</span><span><i className="legend-dot walk" />Pedestrian</span><span><i className="legend-line" />Transit corridor</span></div><span className="legend-note">ILLUSTRATIVE CITY MODEL · NOT GEOGRAPHIC DATA</span></div>
+    <main className="main-content atlas-main">
+      <aside className="folio-rail" aria-label="Atlas index">
+        <div className="folio-index">NX<br /><b>001</b></div><div className="folio-rule" />
+        <a href="#atlas"><b>01</b><span>MAP</span></a><a href="#readings"><b>02</b><span>DATA</span></a><a href="#interventions"><b>03</b><span>POLICY</span></a><a href="#research"><b>04</b><span>LAB</span></a>
+        <div className="folio-bottom">FIELD ATLAS<br />2026</div>
+      </aside>
+      <div className="atlas-page">
+        <section className="specimen-header">
+          <div className="specimen-title"><div className="specimen-kicker"><span>FIELD STUDY 001</span><i /> A SYNTHETIC CITY, OPEN TO EXPERIMENT</div>
+            <h1>How a city <em>moves.</em></h1><p>Change a rule. Follow its consequences. NEXUS makes urban systems legible as something you can question, test and reshape.</p></div>
+          <aside className="specimen-card"><div className="specimen-card-top"><span>THE SPECIMEN</span><span>01 / 04</span></div><div className="specimen-city">MERIDIAN<span>°</span></div>
+            <div className="specimen-card-bottom"><span><small>MODEL CLOCK</small><b>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')} · {clock}</b></span><span><small>ITERATION</small><b>T+{String(state.tick).padStart(4, '0')}</b></span></div></aside>
         </section>
-        <div className="lower-grid">
-          <section className="panel district-panel"><div className="panel-heading compact-heading"><span><h2>A closer reading</h2><p>SELECT AN AREA ON THE MAP TO INSPECT</p></span><b className="small-live-tag">LIVE</b></div>
-            <div className="district-content"><span className="district-symbol"><Building2 size={20} /></span><span className="district-main"><b>{district}</b><small>URBAN DISTRICT · MODEL ZONE</small></span>
-              <span className="district-stat"><b>{zone.count}</b><small>BUSINESSES</small></span><span className="district-stat"><b>{zone.activity.toFixed(0)}<small>/100</small></b><small>ACTIVITY</small></span></div>
+        <section className="map-workbench" id="atlas">
+          <div className="map-table">
+            <div className="map-table-head"><div className="map-table-title"><span>FIG. 01</span><b>Movement field / Meridian</b><small>96 NODES · 5 DISTRICTS · SYNTHETIC NETWORK</small></div>
+              <div className="map-table-actions"><div className="layer-tabs" role="tablist" aria-label="Map layers">{layerOptions.map((option) => <button key={option.id} role="tab" aria-selected={layer === option.id} className={layer === option.id ? 'active' : ''} onClick={() => setLayer(option.id)}>{option.label}</button>)}</div><button className="export-button" onClick={exportState}><Download size={13} /> EXPORT</button></div>
+            </div>
+            <div className="map-stage atlas-map-stage"><CityCanvas state={state} layer={layer} selectedDistrict={district} onSelectDistrict={setDistrict} />
+              <div className="map-overlay top-left"><span>⌖</span> {district.toUpperCase()}</div><div className="map-overlay top-right"><i /> {layer.toUpperCase()} / LAYER</div>
+              <div className="map-overlay bottom-left">ACTIVE AGENTS <b>{state.metrics.activeTrips}</b><i>·</i> NETWORK NODES <b>96</b></div><div className="map-crosshair" aria-hidden="true">+</div><div className="map-north" aria-hidden="true">N ↑</div>
+            </div>
+            <div className="map-table-foot"><div className="legend-items"><span><i className="legend-dot car" /> PRIVATE VEHICLE</span><span><i className="legend-dot transit" /> TRANSIT RIDER</span><span><i className="legend-dot walk" /> PEDESTRIAN</span><span><i className="legend-line" /> TRANSIT CORRIDOR</span></div><span className="map-coordinate">GRID NX–{String(state.tick % 999).padStart(3, '0')}</span></div>
+          </div>
+          <aside className="instrument-stack">
+            <section className="instrument-clock"><div className="instrument-heading"><span>CONTROL / 01</span><b className={'instrument-state ' + (running ? 'is-live' : '')}>{running ? 'RUNNING' : 'ON HOLD'}</b></div>
+              <div className="instrument-clock-title">World clock</div><div className="instrument-clock-readout"><strong>{clock}</strong><span>DAY {String(Math.floor(state.tick / 120) + 1).padStart(2, '0')}</span></div>
+              <div className="primary-controls"><button className={'run-button ' + (running ? 'is-running' : '')} onClick={() => setRunning((v) => !v)}>{running ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}{running ? 'Pause the world' : 'Advance the world'}</button><button className="reset-button" onClick={reset} aria-label="Reset simulation"><RotateCcw size={15} /></button></div>
+              <div className="instrument-field"><span>TIME SCALE</span><div className="speed-selector">{speeds.map((n) => <button key={n} className={speed === n ? 'active' : ''} onClick={() => setSpeed(n)}>{n}×</button>)}</div></div>
+              <label className="instrument-select"><span>STARTING CONDITION</span><span className="scenario-select-wrap"><select value={scenarioId} onChange={(e) => loadScenario(e.target.value)} aria-label="Select a policy scenario">{SCENARIOS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}{scenarioId === 'custom' && <option value="custom" disabled>Custom configuration</option>}</select><ChevronDown size={13} /></span></label>
+              <div className="instrument-current"><i /> {selectedScenario?.name ?? 'Custom configuration'}</div>
+            </section>
+            <section className="policy-ledger" id="interventions"><div className="instrument-heading"><span>INTERVENTION LEDGER / 02</span><span>FISCAL INPUT</span></div>
+              <div className="ledger-budget"><span>AVAILABLE CAPITAL</span><b>$ {state.budget.toFixed(1)}<small> B</small></b><div className="budget-track"><i style={{ width: (state.budget / 48 * 100) + '%' }} /></div></div>
+              <div className="ledger-list">{interventions.map((item, index) => { const policy = INTERVENTIONS[item.id]; const active = implemented.has(item.id); const affordable = state.budget >= policy.cost;
+                return <article className={'ledger-row ' + (active ? 'is-active' : '')} key={item.id}><span className="ledger-index">0{index + 1}</span><span className="ledger-copy"><strong>{policy.name}</strong><small>{item.tag} · {'$'}{policy.cost.toFixed(1)}B</small></span><button className="ledger-add" disabled={active || !affordable} onClick={() => applyPolicy(item.id)} aria-label={'Implement ' + policy.name}>{active ? <Check size={13} /> : '+'}</button></article>;
+              })}</div><p className="ledger-note">Policy changes alter agent decisions over subsequent simulation steps.</p>
+            </section>
+            <button className="parallel-run" onClick={() => setResults(runScenarioEnsemble(8, 180))}><span><small>EXPERIMENT / 03</small><b>Open parallel futures</b><i>4 portfolios × 8 starting worlds</i></span><span className="parallel-arrow">↗</span></button>
+          </aside>
+        </section>
+        <section className="district-ribbon">
+          <div className="district-ribbon-label"><span>SELECTED AREA</span><b>{district}</b><small>CLICK A DISTRICT ON THE MAP</small></div>
+          <div className="district-ribbon-stat"><strong>{zone.count}</strong><span>BUSINESSES</span></div><div className="district-ribbon-stat"><strong>{zone.activity.toFixed(0)}<small>/100</small></strong><span>ECONOMIC ACTIVITY</span></div>
+          <div className="district-ribbon-note"><SlidersHorizontal size={15} /><span><b>Model boundary</b> Meridian is a synthetic grid. Results are exploratory, not calibrated forecasts.</span><a href="docs/MODEL.md" target="_blank" rel="noreferrer">READ METHODS ↗</a></div>
+        </section>
+        <section className="reading-room" id="readings"><div className="reading-heading"><div><span>02 — THE RUNNING READOUT</span><h2>Four signals.<br /><em>One moving system.</em></h2></div><p>Live model outputs. Illustrative indices, not measured conditions in a real city.</p></div>
+          <div className="metrics-grid" aria-label="City performance indicators"><Metric label="TRAFFIC PRESSURE" value={state.metrics.traffic} unit="/ 100" icon={<CarFront size={16} />} history={history.map((x) => x.traffic)} inverse /><Metric label="AVERAGE JOURNEY" value={state.metrics.commute} unit="MIN" icon={<Clock3 size={16} />} history={history.map((x) => x.commute)} inverse /><Metric label="AIR QUALITY INDEX" value={state.metrics.airQuality} unit="/ 100" icon={<Leaf size={16} />} history={history.map((x) => x.airQuality)} /><Metric label="LIVABILITY INDEX" value={state.metrics.livability} unit="/ 100" icon={<Users size={16} />} history={history.map((x) => x.livability)} /></div>
+        </section>
+        <section className="dispatch-deck">
+          <section className="dispatch-ledger"><div className="dispatch-title"><span>03 — WORLD DISPATCHES</span><b>Recent activity / simulation telemetry</b></div><div className="dispatch-list">{state.events.slice(0, 5).map((event) => <EventItem event={event} key={event.id + '-' + event.tick} />)}</div></section>
+          <section className="mode-instrument"><div className="dispatch-title"><span>04 — MODE SPLIT</span><b>How the city travels</b></div>
+            <div className="mode-big-values"><span><b>{state.metrics.carShare.toFixed(0)}<small>%</small></b><i>CAR</i></span><span><b>{walkShare.toFixed(0)}<small>%</small></b><i>WALK</i></span><span><b>{transitShare.toFixed(0)}<small>%</small></b><i>TRANSIT</i></span></div>
+            <div className="mode-bar"><i className="mode-car" style={{ width: state.metrics.carShare + '%' }} /><i className="mode-walk" style={{ width: walkShare + '%' }} /><i className="mode-transit" style={{ width: transitShare + '%' }} /></div><small className="mode-method">SHARE OF ACTIVE AGENTS · CURRENT TICK</small>
           </section>
-          <section className="panel model-panel"><span className="model-panel-icon"><SlidersHorizontal size={18} /></span><span><b>Model assumptions</b><small>Deterministic agents · simplified grid · synthetic demand</small></span><a href="docs/MODEL.md" target="_blank" rel="noreferrer">Read model ↗</a></section>
-        </div>
+        </section>
+        <div id="research"><ResearchStudio state={state} onRestoreState={(next) => { setRunning(false); setState(next); setHistory([next.metrics]); setScenarioId('custom'); setResults(null); }} /></div>
+        <footer className="app-footer"><span>© 2026 NEXUS / URBAN SYSTEMS LAB</span><span>OPEN GEOGRAPHIC DATA <i>·</i> LOCAL-FIRST WORKSPACE <i>·</i> SYNTHETIC MODEL</span><span>FIELD STUDY 001 / MERIDIAN</span></footer>
       </div>
-
-      <aside className="side-column">
-        <section className="panel control-panel"><div className="panel-heading control-heading"><div className="panel-title-group"><span className="panel-icon control-icon"><Activity size={17} /></span><span><h2>World controls</h2><p>CONTROL THE WORLD CLOCK</p></span></div><span className={'run-state ' + (running ? 'running' : '')}>{running ? 'LIVE' : 'PAUSED'}</span></div>
-          <div className="primary-controls"><button className={'run-button ' + (running ? 'is-running' : '')} onClick={() => setRunning((v) => !v)}>{running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{running ? 'Pause simulation' : 'Run simulation'}</button><button className="reset-button" onClick={reset} aria-label="Reset simulation"><RotateCcw size={16} /></button></div>
-          <div className="control-meta"><span>SIMULATION SPEED</span><div className="speed-selector">{speeds.map((n) => <button key={n} className={speed === n ? 'active' : ''} onClick={() => setSpeed(n)}>{n}×</button>)}</div></div>
-          <div className="control-meta scenario-meta"><span>POLICY SCENARIO</span><label className="scenario-select-wrap"><select value={scenarioId} onChange={(e) => loadScenario(e.target.value)} aria-label="Select a policy scenario">{SCENARIOS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}{scenarioId === 'custom' && <option value="custom" disabled>Custom configuration</option>}</select><ChevronDown size={14} /></label></div>
-          <div className="scenario-summary"><i /> CURRENT CONFIGURATION <b>{selectedScenario?.name.toUpperCase() ?? 'CUSTOM CONFIGURATION'}</b></div>
-        </section>
-
-        <section className="panel intervention-panel" id="interventions"><div className="panel-heading intervention-heading"><div className="panel-title-group"><span className="panel-icon policy-icon"><Waypoints size={17} /></span><span><h2>Rewrite the rules</h2><p>CHANGE THE SYSTEM PARAMETERS</p></span></div></div>
-          <div className="budget-strip"><span className="budget-symbol"><Wallet size={15} /></span><span className="budget-copy"><small>REMAINING CAPITAL</small><b>$ {state.budget.toFixed(1)}B <i>/ $48.0B</i></b></span><span className="budget-track"><i style={{ width: (state.budget / 48 * 100) + '%' }} /></span></div>
-          <div className="intervention-list">{interventions.map((item) => {
-            const policy = INTERVENTIONS[item.id];
-            const active = implemented.has(item.id);
-            const affordable = state.budget >= policy.cost;
-            return <article className={'intervention-row ' + (active ? 'implemented' : '')} key={item.id}>
-              <span className="intervention-symbol">{item.icon}</span><span className="intervention-copy"><span className="intervention-tags">{item.tag}{active && <b><Check size={10} /> ACTIVE</b>}</span><strong>{policy.name}</strong><p>{policy.description}</p><small className="intervention-cost">$ {policy.cost.toFixed(1)}B IMPLEMENTATION</small></span>
-              <button className="implement-button" disabled={active || !affordable} onClick={() => applyPolicy(item.id)} aria-label={'Implement ' + policy.name}>{active ? <Check size={15} /> : '+'}</button>
-            </article>;
-          })}</div>
-          <div className="intervention-footnote">Policy changes influence agent decisions and model indicators over subsequent simulation steps.</div>
-        </section>
-
-        <section className="panel compare-panel"><div className="compare-copy"><span className="compare-symbol"><GitCompareArrows size={17} /></span><span><b>Run the parallel worlds</b><small>Compare four policy futures across eight starting worlds.</small></span></div>
-          <button className="compare-button" onClick={() => setResults(runScenarioEnsemble(8, 180))}>Run 8 × 4 worlds <span>↗</span></button>
-        </section>
-      </aside></section>
-
-      <section className="reading-room" id="readings">
-        <div className="reading-heading">
-          <div><span>02 — A RUNNING READOUT</span><h2>Four signals.<br /><em>One moving system.</em></h2></div>
-          <p>Live outputs from the Meridian model. These are illustrative indices, not measured conditions in a real city.</p>
-        </div>
-        <div className="metrics-grid" aria-label="City performance indicators">
-          <Metric label="TRAFFIC PRESSURE" value={state.metrics.traffic} unit="/ 100" icon={<CarFront size={16} />} history={history.map((x) => x.traffic)} inverse />
-          <Metric label="AVERAGE JOURNEY" value={state.metrics.commute} unit="MIN" icon={<Clock3 size={16} />} history={history.map((x) => x.commute)} inverse />
-          <Metric label="AIR QUALITY INDEX" value={state.metrics.airQuality} unit="/ 100" icon={<Leaf size={16} />} history={history.map((x) => x.airQuality)} />
-          <Metric label="LIVABILITY INDEX" value={state.metrics.livability} unit="/ 100" icon={<Users size={16} />} history={history.map((x) => x.livability)} />
-        </div>
-      </section>
-
-      <section className="bottom-section">
-        <section className="panel events-panel"><div className="panel-heading compact-heading"><span><h2>Field observations</h2><p>SIMULATION TELEMETRY · MOST RECENT FIRST</p></span><b className="event-count">{state.events.length} EVENTS</b></div>
-          <div className="events-list">{state.events.slice(0, 4).map((event) => <EventItem event={event} key={event.id + '-' + event.tick} />)}</div>
-        </section>
-        <section className="panel activity-summary"><div className="panel-heading compact-heading"><span><h2>Movement, by mode</h2><p>LIVE AGENT DISTRIBUTION</p></span><b className="small-live-tag">{state.metrics.activeTrips} TRIPS</b></div>
-          <div className="activity-metrics"><span><CarFront size={15} /><b>{state.metrics.carShare.toFixed(0)}%</b><small>CAR MODE</small></span><span><Footprints size={15} /><b>{walkShare.toFixed(0)}%</b><small>WALK MODE</small></span><span><TrainFront size={15} /><b>{transitShare.toFixed(0)}%</b><small>TRANSIT</small></span></div>
-          <div className="mode-bar"><i className="mode-car" style={{ width: state.metrics.carShare + '%' }} /><i className="mode-walk" style={{ width: walkShare + '%' }} /><i className="mode-transit" style={{ width: transitShare + '%' }} /></div>
-        </section>
-      </section>
-      <div id="research"><ResearchStudio state={state} onRestoreState={(next) => { setRunning(false); setState(next); setHistory([next.metrics]); setScenarioId('custom'); setResults(null); }} /></div>
-      <footer className="app-footer"><span>© 2026 NEXUS SIMULATION LAB</span><span>MODEL BUILD 2.0.0 <i>·</i> OPEN GEOGRAPHIC DATA <i>·</i> LOCAL-FIRST WORKSPACE</span><span>BUILT FOR EXPERIMENTATION</span></footer>
     </main>
     {results && <Modal results={results} close={() => setResults(null)} />}
   </div>;
