@@ -50,6 +50,18 @@ describe('OpenStreetMap normalization and pedestrian routing', () => {
     expect(dataset.edges.every((edge) => edge.walkable === false)).toBe(true);
   });
 
+  it('imports office and craft services and preserves the Overpass provider', () => {
+    const dataset = normalizeOverpass('Test district', { lat: 43.002, lon: -79 }, bounds, {
+      elements: [
+        { type: 'node', id: 20, lat: 43.001, lon: -79.001, tags: { office: 'lawyer' } },
+        { type: 'way', id: 21, tags: { craft: 'carpenter' }, geometry: [{ lat: 43.002, lon: -79.001 }, { lat: 43.002, lon: -79.000 }] },
+      ],
+    }, 'overpass.test');
+    expect(dataset.source).toBe('overpass.test');
+    expect(dataset.features.filter(feature => feature.kind === 'amenity')).toHaveLength(2);
+    expect(dataset.features.map(feature => feature.tags.office ?? feature.tags.craft)).toEqual(['lawyer', 'carpenter']);
+  });
+
   it('allows walking in both directions on a one-way vehicle edge when pedestrian access permits it', () => {
     const dataset: GeoDataset = {
       place: 'Test district',

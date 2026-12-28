@@ -8,6 +8,8 @@ import type { SpatialEnvironmentView, SpatialLayerId } from '../geography/spatia
 import { fetchCityDataset, nearestStreetNode, representativePoint, shortestStreetRoute } from '../geography/openstreetmap';
 import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
 import { ACCESSIBILITY_CATEGORIES } from '../geography/accessibility';
+import { AMENITY_CATEGORIES, AMENITY_STYLE, auditMapDataQuality, classifyAmenity } from '../geography/amenity-taxonomy';
+import type { AmenityCategory } from '../geography/amenity-taxonomy';
 import type { AccessibilityAnalysis, ServiceCategory } from '../geography/accessibility';
 import { deleteProject, listProjects, saveProject } from '../workspace/projects';
 import type { WorkspaceProject } from '../workspace/projects';
@@ -28,28 +30,6 @@ function MetricTile({ label, value, suffix = '', icon }: { label: string; value:
 }
 
 
-type AmenityCategory = 'education' | 'health' | 'food' | 'retail' | 'mobility' | 'recreation' | 'community' | 'other';
-const AMENITY_STYLE: Record<AmenityCategory, { label: string; color: string; glyph: string }> = {
-  education: { label: 'Education', color: '#83b9e5', glyph: 'E' },
-  health: { label: 'Health', color: '#e58c83', glyph: '+' },
-  food: { label: 'Food & drink', color: '#e6b56d', glyph: 'F' },
-  retail: { label: 'Retail', color: '#c6a0df', glyph: 'R' },
-  mobility: { label: 'Mobility', color: '#82c8b5', glyph: 'M' },
-  recreation: { label: 'Recreation', color: '#a8c879', glyph: 'P' },
-  community: { label: 'Community', color: '#e3a5c2', glyph: 'C' },
-  other: { label: 'Other', color: '#c5c9bd', glyph: '·' },
-};
-function amenityCategory(tags: Record<string, string>): AmenityCategory {
-  const values = [tags.amenity, tags.shop, tags.leisure, tags.tourism, tags.healthcare, tags.office, tags.public_transport, tags.railway, tags.highway].filter(Boolean).join(' ').toLowerCase();
-  if (/school|university|college|kindergarten|library|training|educational_institution/.test(values)) return 'education';
-  if (/hospital|clinic|doctors|doctor|dentist|pharmacy|healthcare|veterinary|nursing_home/.test(values)) return 'health';
-  if (/restaurant|cafe|fast_food|food_court|bar|pub|bakery|ice_cream|biergarten/.test(values)) return 'food';
-  if (/shop|supermarket|convenience|marketplace|department_store|mall|retail|grocery|greengrocer/.test(values)) return 'retail';
-  if (/bus_station|bus_stop|taxi|fuel|charging_station|bicycle_rental|car_sharing|public_transport|parking|railway|platform|station|tram_stop/.test(values)) return 'mobility';
-  if (/park|playground|sports|pitch|stadium|fitness|swimming_pool|garden|recreation|sports_centre/.test(values)) return 'recreation';
-  if (/community_centre|community|social_facility|place_of_worship|townhall|post_office|arts_centre|theatre|cinema|fire_station|police/.test(values)) return 'community';
-  return 'other';
-}
 
 type MapLayer = 'streets' | 'accessibility' | SpatialLayerId;
 
@@ -119,7 +99,7 @@ function CityMap({
       counts: Partial<Record<AmenityCategory, number>>;
     }>();
     for (const feature of dataset.features) {
-      if (feature.kind !== 'amenity' || !amenityFilters.includes(amenityCategory(feature.tags))) continue;
+      if (feature.kind !== 'amenity' || !amenityFilters.includes(classifyAmenity(feature.tags))) continue;
       const point = representativePoint(feature);
       if (!point) continue;
       const { lon, lat } = point;
@@ -132,7 +112,7 @@ function CityMap({
       };
       bucket.features.push(feature);
       bucket.x += x; bucket.y += y; bucket.lat += lat; bucket.lon += lon;
-      const category = amenityCategory(feature.tags);
+      const category = classifyAmenity(feature.tags);
       bucket.counts[category] = (bucket.counts[category] ?? 0) + 1;
       buckets.set(key, bucket);
     }
@@ -257,7 +237,7 @@ function CityMap({
           </g>;
         }
         const feature = cluster.features[0];
-        const category = amenityCategory(feature.tags);
+        const category = classifyAmenity(feature.tags);
         const style = AMENITY_STYLE[category];
         const selected = selectedAmenity?.id === feature.id;
         return <g key={feature.id} transform={'translate(' + cluster.x + ' ' + cluster.y + ')'}
@@ -274,7 +254,7 @@ function CityMap({
         const point = representativePoint(selectedAmenity);
         if (!point) return null;
         const { lon, lat } = point;
-        const style = AMENITY_STYLE[amenityCategory(selectedAmenity.tags)];
+        const style = AMENITY_STYLE[classifyAmenity(selectedAmenity.tags)];
         const sx = project.x(lon);
         const sy = project.y(lat);
         if (sx < -20 || sx > 820 || sy < -20 || sy > 520) return null;
@@ -306,11 +286,12 @@ function CityMap({
 export function ResearchStudio({ state, onRestoreState }: Props) {
   const [placeQuery, setPlaceQuery] = useState('Toronto, Canada');
   const [dataset, setDataset] = useState<GeoDataset | null>(null);
+  const dataQuality = useMemo(() => dataset ? auditMapDataQuality(dataset) : null, [dataset]);
   const [loadingMap, setLoadingMap] = useState(false);
   const [mapProgress, setMapProgress] = useState('');
   const [spatialLayer, setSpatialLayer] = useState<MapLayer>('streets');
   const [spatialView, setSpatialView] = useState<SpatialEnvironmentView>('scenario');
-  const [amenityFilters, setAmenityFilters] = useState<AmenityCategory[]>(Object.keys(AMENITY_STYLE) as AmenityCategory[]);
+  const [amenityFilters, setAmenityFilters] = useState<AmenityCategory[]>(AMENITY_CATEGORIES.slice());
   const [selectedAmenity, setSelectedAmenity] = useState<GeoDataset['features'][number] | null>(null);
   const [mapZoom, setMapZoom] = useState(1);
   const [mapFocus, setMapFocus] = useState<{ lat: number; lon: number } | null>(null);
@@ -458,6 +439,16 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       type: 'FeatureCollection',
       name: dataset.place,
       source: 'OpenStreetMap',
+      provider: dataset.source ?? 'not recorded',
+      dataQuality: dataQuality,
+      metadata: {
+        schema: 'nexus-geography/1.1',
+        provider: dataset.source ?? 'not recorded',
+        importedAt: dataset.loadedAt,
+        bounds: [dataset.bounds.west, dataset.bounds.south, dataset.bounds.east, dataset.bounds.north],
+        featureCounts: dataset.stats,
+        caveats: ['Imported geometry reflects the queried OpenStreetMap extract, not a complete inventory.', 'Import time is not an OSM object edit timestamp.', 'Pedestrian screening is rule-based and cannot guarantee access at gates, entrances or crossings.'],
+      },
       attribution: '© OpenStreetMap contributors (ODbL).',
       generatedAt: new Date().toISOString(),
       datasetImportedAt: dataset.loadedAt,
@@ -541,10 +532,10 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
             </div>}
           </div>
           <div className="amenity-explorer" aria-label="Amenity category filters">
-            <div className="amenity-explorer-heading"><span>PLACE CATEGORIES</span><small>{dataset.features.filter((feature) => feature.kind === 'amenity').length.toLocaleString()} MAPPED PLACES</small></div>
+            <div className="amenity-explorer-heading"><span>PLACE CATEGORIES</span><small>{dataQuality?.placeCount.toLocaleString()} MAPPED PLACES</small></div>
             <div className="amenity-filter-list">
-              {(Object.keys(AMENITY_STYLE) as AmenityCategory[]).map((category) => {
-                const count = dataset.features.filter((feature) => feature.kind === 'amenity' && amenityCategory(feature.tags) === category).length;
+              {AMENITY_CATEGORIES.map((category) => {
+                const count = dataQuality?.categoryCounts[category] ?? 0;
                 const active = amenityFilters.includes(category);
                 const style = AMENITY_STYLE[category];
                 return <button key={category} type="button" className={active ? 'amenity-filter is-active' : 'amenity-filter'} aria-pressed={active}
@@ -552,10 +543,35 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
                   <i style={{ '--amenity-color': style.color } as React.CSSProperties}>{style.glyph}</i><span>{style.label}</span><b>{count}</b>
                 </button>;
               })}
-              <button type="button" className="amenity-filter amenity-filter-all" onClick={() => setAmenityFilters(amenityFilters.length === 8 ? [] : Object.keys(AMENITY_STYLE) as AmenityCategory[])}>{amenityFilters.length === 8 ? 'HIDE ALL' : 'SHOW ALL'}</button>
+              <button type="button" className="amenity-filter amenity-filter-all" onClick={() => setAmenityFilters(amenityFilters.length === AMENITY_CATEGORIES.length ? [] : AMENITY_CATEGORIES.slice())}>{amenityFilters.length === 8 ? 'HIDE ALL' : 'SHOW ALL'}</button>
             </div>
             <p>Choose a category to isolate places on the map. Select a marker to inspect its OpenStreetMap tags.</p>
           </div>
+          {dataQuality && <section className="map-data-audit" aria-labelledby="map-data-audit-title">
+            <div className="map-data-audit-heading">
+              <span><b id="map-data-audit-title">DATA QUALITY / PROVENANCE</b><small>CLASSIFICATION AND SOURCE COVERAGE</small></span>
+              <span className="map-data-audit-provider">{dataset.source ?? 'PROVIDER NOT RECORDED'}</span>
+            </div>
+            <div className="map-data-audit-metrics">
+              <div><b>{dataQuality.placeCount.toLocaleString()}</b><small>MAPPED PLACES</small></div>
+              <div><b>{dataQuality.classificationCoveragePct === null ? '—' : dataQuality.classificationCoveragePct.toFixed(1) + '%'}</b><small>IN DEFINED CATEGORIES</small></div>
+              <div><b>{dataQuality.nameCoveragePct === null ? '—' : dataQuality.nameCoveragePct.toFixed(1) + '%'}</b><small>WITH NAME TAG</small></div>
+              <div><b>{dataQuality.networkScreeningCoveragePct === null ? '—' : dataQuality.networkScreeningCoveragePct.toFixed(0) + '%'}</b><small>NETWORK LINKS SCREENED</small></div>
+            </div>
+            <p className="map-data-audit-summary">
+              {dataQuality.unclassifiedPlaceCount.toLocaleString()} place objects remain unclassified. Missing name tags do not imply missing places; unknown tags are retained rather than guessed.
+            </p>
+            <details className="map-data-audit-details">
+              <summary>Inspect source, geometry and coverage notes</summary>
+              <div>
+                <p><b>Provider:</b> {dataset.source ?? 'Not recorded in this saved extract.'} <span>·</span> <b>Source:</b> OpenStreetMap via Overpass API.</p>
+                <p><b>Geometry:</b> {dataQuality.pointGeometryCount.toLocaleString()} points, {dataQuality.areaGeometryCount.toLocaleString()} closed areas and {dataQuality.lineGeometryCount.toLocaleString()} line features.</p>
+                <p><b>Street graph:</b> {dataQuality.screenedNetworkEdgeCount.toLocaleString()} of {dataQuality.networkEdgeCount.toLocaleString()} directed links contain NEXUS pedestrian-screening metadata; {dataQuality.unscreenedNetworkEdgeCount.toLocaleString()} are legacy or unscreened links.</p>
+                {dataQuality.unclassifiedTagCounts.length > 0 && <p><b>Most frequent unclassified primary tags:</b> {dataQuality.unclassifiedTagCounts.map(item => item.key + '=' + item.value + ' (' + item.count + ')').join(' · ')}.</p>}
+                <p>Import time records when NEXUS received the response, not the edit time of each OpenStreetMap object. Provider caching and local tag completeness can vary by area.</p>
+              </div>
+            </details>
+          </section>}
           <div className="osm-map-wrap">
             <div className="map-zoom-controls" role="toolbar" aria-label="Map zoom controls">
               <button type="button" aria-label="Zoom in" onClick={() => { setMapFocus((current) => current ?? dataset.center); setMapZoom((current) => Math.min(6, Number((current + 0.5).toFixed(1)))); }} disabled={mapZoom >= 6}>+</button>

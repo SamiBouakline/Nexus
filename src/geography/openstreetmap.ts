@@ -28,6 +28,8 @@ export interface StreetEdge {
 export interface GeoDataset {
   place: string;
   loadedAt: string;
+  /** Overpass endpoint host that supplied this extract; absent on older saved workspaces. */
+  source?: string;
   bounds: { west: number; south: number; east: number; north: number };
   center: { lat: number; lon: number };
   features: GeoFeature[];
@@ -109,7 +111,7 @@ function isGreen(tags: Record<string, string>): boolean {
 function kindFor(tags: Record<string, string>): GeoKind | null {
   if (tags.highway && tags.area !== 'yes' && tags.highway !== 'construction' && tags.highway !== 'proposed' && tags.highway !== 'bus_stop') return 'road';
   const mappedService = Boolean(
-    tags.amenity || tags.shop || tags.tourism || tags.healthcare || tags.public_transport ||
+    tags.amenity || tags.shop || tags.tourism || tags.healthcare || tags.public_transport || tags.office || tags.craft ||
     tags.highway === 'bus_stop' || tags.railway === 'station' || tags.railway === 'halt' ||
     tags.railway === 'tram_stop' || tags.railway === 'subway_entrance' || tags.railway === 'platform' ||
     (tags.leisure && !isGreen(tags)),
@@ -134,7 +136,7 @@ const MAX_FEATURES = 12_000;
 const MAX_NETWORK_NODES = 80_000;
 const MAX_NETWORK_EDGES = 160_000;
 
-export function normalizeOverpass(place: string, center: { lat: number; lon: number }, bounds: GeoDataset['bounds'], response: OverpassResponse): GeoDataset {
+export function normalizeOverpass(place: string, center: { lat: number; lon: number }, bounds: GeoDataset['bounds'], response: OverpassResponse, source?: string): GeoDataset {
   if (!response || !Array.isArray(response.elements)) {
     throw new Error('The map provider returned an invalid geographic extract.');
   }
@@ -168,7 +170,7 @@ export function normalizeOverpass(place: string, center: { lat: number; lon: num
     features.push({
       id: featureId,
       kind,
-      name: tags.name ?? tags['name:en'] ?? tags.amenity ?? tags.shop ?? tags.healthcare ?? tags.public_transport ?? tags.railway ?? tags.tourism ?? tags.leisure ?? tags.highway ?? tags.building ?? 'Unnamed feature',
+      name: tags.name ?? tags['name:en'] ?? tags.amenity ?? tags.shop ?? tags.healthcare ?? tags.public_transport ?? tags.railway ?? tags.tourism ?? tags.leisure ?? tags.office ?? tags.craft ?? tags.highway ?? tags.building ?? 'Unnamed feature',
       tags,
       coordinates,
     });
@@ -211,7 +213,7 @@ export function normalizeOverpass(place: string, center: { lat: number; lon: num
   };
 
   return {
-    place, loadedAt: new Date().toISOString(), bounds, center,
+    place, loadedAt: new Date().toISOString(), source, bounds, center,
     features, nodes: [...nodes.values()], edges, stats,
   };
 }
@@ -323,7 +325,7 @@ export async function fetchCityDataset(query: string, onProgress?: MapImportProg
   if (!extract) throw new Error(lastError?.message ?? 'OpenStreetMap data could not be loaded. Please retry.');
 
   onProgress?.('Validating geometry and building the street network…');
-  const dataset = normalizeOverpass(match.display_name, center, bounds, extract);
+  const dataset = normalizeOverpass(match.display_name, center, bounds, extract, extract.source);
   if (dataset.stats.roads === 0 || dataset.stats.networkNodes < 2 || dataset.stats.networkEdges === 0) {
     throw new Error('The map extract did not contain a usable street network. Try a nearby neighbourhood or a smaller place name.');
   }

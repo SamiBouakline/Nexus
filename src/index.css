@@ -1248,3 +1248,23 @@ html,body{background:#eeeae0;color:#202a27}body{background-image:radial-gradient
 .accessibility-export-actions button:hover{border-color:#73896e;color:#304c38;background:#e1e9dc}
 .geo-snapshot-note{margin:0;padding:7px 1px;color:#8a8e82;font:7px/1.6 var(--mono);letter-spacing:.035em}
 @media(max-width:560px){.accessibility-export-actions button{flex:1;justify-content:center}.geo-snapshot-note{font-size:6.5px}}
+
+
+/* NEXUS / map data-quality and provenance audit */
+.map-data-audit{margin:10px 0 12px;padding:12px 13px 10px;border:1px solid rgba(32,42,39,.16);border-left:2px solid #557d70;background:#f1eee5}
+.map-data-audit-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.map-data-audit-heading>span:first-child{display:flex;min-width:0;flex-direction:column;gap:4px}
+.map-data-audit-heading b{color:#34483c;font:800 8px var(--mono);letter-spacing:.11em}
+.map-data-audit-heading small{color:#858d80;font:7px var(--mono);letter-spacing:.075em}
+.map-data-audit-provider{max-width:48%;overflow-wrap:anywhere;color:#557d70;font:700 7px/1.5 var(--mono);text-align:right}
+.map-data-audit-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.map-data-audit-metrics>div{display:flex;min-width:0;flex-direction:column;gap:4px;padding:8px 7px;border:1px solid rgba(32,42,39,.11);background:rgba(255,253,247,.62)}
+.map-data-audit-metrics b{color:#202a27;font:500 17px 'DM Serif Display',Georgia,serif}
+.map-data-audit-metrics small{color:#828b7e;font:6.5px/1.35 var(--mono);letter-spacing:.055em}
+.map-data-audit-summary{margin:8px 0;color:#737e72;font:8px/1.55 'Manrope',sans-serif}
+.map-data-audit-details{border-top:1px solid rgba(32,42,39,.12);padding-top:7px}
+.map-data-audit-details summary{color:#557d70;font:700 7px var(--mono);letter-spacing:.08em;cursor:pointer;list-style-position:inside}
+.map-data-audit-details>div{display:grid;gap:5px;margin-top:8px}
+.map-data-audit-details p{margin:0;color:#747f73;font:8px/1.55 'Manrope',sans-serif}
+.map-data-audit-details p b{color:#48594b;font-weight:700}
+@media(max-width:560px){.map-data-audit-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.map-data-audit-provider{max-width:42%;font-size:6px}}
