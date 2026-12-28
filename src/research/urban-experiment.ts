@@ -150,6 +150,7 @@ interface TripTemplate {
   roll: number;
   origin: { id: string; lat: number; lon: number };
   destination: { id: string; lat: number; lon: number };
+  zone: ZoneId;
   walkPath: RoutePath | null;
   roadPath: RoutePath | null;
 }
@@ -374,6 +375,7 @@ function makePopulation(
       roll,
       origin,
       destination,
+      zone: zoneFor(origin.lat, origin.lon, dataset.center),
       walkPath,
       roadPath,
     });
@@ -424,10 +426,7 @@ function evaluatePopulation(
   };
 
   for (const item of selected) {
-    const zone = zoneFor(item.trip.origin.lat, item.trip.origin.lon, {
-      lat: item.trip.origin.lat - (item.trip.origin.lat - item.trip.destination.lat) * 0.5,
-      lon: item.trip.origin.lon - (item.trip.origin.lon - item.trip.destination.lon) * 0.5,
-    });
+    const zone = item.trip.zone;
     zoneRuns[zone].trips += 1;
     if (!item.path) {
       unreachable += 1;
