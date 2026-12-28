@@ -69,28 +69,50 @@ function kindFor(tags: Record<string, string>): GeoKind | null {
   return null;
 }
 
+const MAX_FEATURES = 12_000;
+const MAX_NETWORK_NODES = 80_000;
+const MAX_NETWORK_EDGES = 160_000;
+
 export function normalizeOverpass(place: string, center: { lat: number; lon: number }, bounds: GeoDataset['bounds'], response: OverpassResponse): GeoDataset {
+  if (!response || !Array.isArray(response.elements)) {
+    throw new Error('The map provider returned an invalid geographic extract.');
+  }
+  if (response.elements.length > 50_000) {
+    throw new Error('This extract is too large to process. Search for a smaller neighbourhood.');
+  }
+
   const nodes = new Map<string, StreetNode>();
   const edges: StreetEdge[] = [];
   const features: GeoFeature[] = [];
-  for (const element of response.elements ?? []) {
+  const seen = new Set<string>();
+
+  for (const element of response.elements) {
+    if (!element || !Number.isFinite(element.id)) continue;
+    const featureId = element.type + '/' + element.id;
+    if (seen.has(featureId)) continue;
+    seen.add(featureId);
+
     const tags = element.tags ?? {};
     const kind = kindFor(tags);
     if (!kind) continue;
     const raw = element.type === 'node' && Number.isFinite(element.lat) && Number.isFinite(element.lon)
       ? [{ lat: element.lat as number, lon: element.lon as number }]
       : element.geometry ?? [];
-    const coordinates = raw.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
-      .map((p) => [p.lon, p.lat] as [number, number]);
+    const coordinates = raw
+      .filter((point) => Number.isFinite(point.lat) && Number.isFinite(point.lon) &&
+        Math.abs(point.lat) <= 90 && Math.abs(point.lon) <= 180)
+      .map((point) => [point.lon, point.lat] as [number, number]);
     if (!coordinates.length) continue;
+
     features.push({
-      id: element.type + '/' + element.id,
+      id: featureId,
       kind,
-      name: tags.name ?? tags['name:en'] ?? tags.amenity ?? tags.highway ?? tags.building ?? 'Unnamed feature',
+      name: tags.name ?? tags['name:en'] ?? tags.amenity ?? tags.shop ?? tags.tourism ?? tags.highway ?? tags.building ?? 'Unnamed feature',
       tags,
       coordinates,
     });
     if (kind !== 'road' || coordinates.length < 2) continue;
+
     const roadNodes = coordinates.map(([lon, lat]) => {
       const id = pointId(lat, lon);
       if (!nodes.has(id)) nodes.set(id, { id, lat, lon });
@@ -99,35 +121,97 @@ export function normalizeOverpass(place: string, center: { lat: number; lon: num
     const oneway = tags.oneway === 'yes' || tags.oneway === '1' || tags.junction === 'roundabout';
     const reverseOnly = tags.oneway === '-1';
     for (let i = 0; i < roadNodes.length - 1; i += 1) {
-      const a = roadNodes[i];
-      const b = roadNodes[i + 1];
-      const distanceM = distanceMeters(a, b);
+      const from = roadNodes[i];
+      const to = roadNodes[i + 1];
+      const distanceM = distanceMeters(from, to);
       if (distanceM < 0.5) continue;
-      if (!reverseOnly) edges.push({ from: a.id, to: b.id, distanceM, highway: tags.highway ?? 'road' });
-      if (!oneway || reverseOnly) edges.push({ from: b.id, to: a.id, distanceM, highway: tags.highway ?? 'road' });
+      if (!reverseOnly) edges.push({ from: from.id, to: to.id, distanceM, highway: tags.highway ?? 'road' });
+      if (!oneway || reverseOnly) edges.push({ from: to.id, to: from.id, distanceM, highway: tags.highway ?? 'road' });
+    }
+
+    if (features.length > MAX_FEATURES || nodes.size > MAX_NETWORK_NODES || edges.length > MAX_NETWORK_EDGES) {
+      throw new Error('This extract exceeds NEXUS processing limits. Search for a smaller neighbourhood.');
     }
   }
+
+  if (!features.length) throw new Error('The selected map area contained no supported OpenStreetMap features.');
   const stats = {
-    roads: features.filter((f) => f.kind === 'road').length,
-    buildings: features.filter((f) => f.kind === 'building').length,
-    greenSpaces: features.filter((f) => f.kind === 'green').length,
-    amenities: features.filter((f) => f.kind === 'amenity').length,
+    roads: features.filter((feature) => feature.kind === 'road').length,
+    buildings: features.filter((feature) => feature.kind === 'building').length,
+    greenSpaces: features.filter((feature) => feature.kind === 'green').length,
+    amenities: features.filter((feature) => feature.kind === 'amenity').length,
     networkNodes: nodes.size,
     networkEdges: edges.length,
   };
-  return { place, loadedAt: new Date().toISOString(), bounds, center, features: features.slice(0, 6000), nodes: [...nodes.values()], edges, stats };
+
+  return {
+    place, loadedAt: new Date().toISOString(), bounds, center,
+    features, nodes: [...nodes.values()], edges, stats,
+  };
 }
 
-export async function fetchCityDataset(query: string): Promise<GeoDataset> {
+interface PlaceSearchResult {
+  lat: string;
+  lon: string;
+  display_name: string;
+}
+
+const datasetCache = new Map<string, GeoDataset>();
+
+async function fetchJson<T>(url: string, timeoutMs: number): Promise<{ response: Response; data: T }> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+      cache: 'force-cache',
+    });
+    const payload = await response.json() as T & { error?: string };
+    if (!response.ok) {
+      throw new Error(payload && typeof payload.error === 'string'
+        ? payload.error
+        : 'Map service returned HTTP ' + response.status + '.');
+    }
+    return { response, data: payload as T };
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+export type MapImportProgress = (stage: string) => void;
+
+/**
+ * Imports a compact, user-selected OSM extract through same-origin Vercel
+ * endpoints. CDN/browser caching reduces repeat upstream requests, while the
+ * server endpoint provides provider failover and service-specific headers.
+ */
+export async function fetchCityDataset(query: string, onProgress?: MapImportProgress): Promise<GeoDataset> {
   const trimmed = query.trim();
   if (trimmed.length < 2) throw new Error('Enter a city or neighbourhood name first.');
-  const geocodeUrl = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=' + encodeURIComponent(trimmed);
-  const geocodeResponse = await fetch(geocodeUrl, { headers: { 'Accept-Language': 'en' } });
-  if (!geocodeResponse.ok) throw new Error('The OpenStreetMap place search is unavailable (' + geocodeResponse.status + ').');
-  const matches = await geocodeResponse.json() as GeocodeResult[];
-  if (!matches.length) throw new Error('No matching place was found. Try a more specific city or neighbourhood.');
-  const center = { lat: Number(matches[0].lat), lon: Number(matches[0].lon) };
-  if (!Number.isFinite(center.lat) || !Number.isFinite(center.lon)) throw new Error('The place search returned invalid coordinates.');
+  if (trimmed.length > 120) throw new Error('Place names must be 120 characters or fewer.');
+
+  const cacheKey = trimmed.toLocaleLowerCase();
+  const cached = datasetCache.get(cacheKey);
+  if (cached) {
+    onProgress?.('Restoring the cached neighbourhood extract…');
+    return cached;
+  }
+
+  onProgress?.('Resolving the place name…');
+  const geocodeUrl = '/api/osm/geocode?q=' + encodeURIComponent(trimmed);
+  const geocode = await fetchJson<PlaceSearchResult[]>(geocodeUrl, 15_000);
+  if (!Array.isArray(geocode.data) || !geocode.data.length) {
+    throw new Error('No matching place was found. Try a more specific city or neighbourhood.');
+  }
+
+  const match = geocode.data.find((place) =>
+    Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon)) &&
+    typeof place.display_name === 'string',
+  );
+  if (!match) throw new Error('Place search returned invalid coordinates.');
+
+  const center = { lat: Number(match.lat), lon: Number(match.lon) };
   const half = 0.006;
   const bounds = {
     west: clamp(center.lon - half, -180, 180),
@@ -135,27 +219,41 @@ export async function fetchCityDataset(query: string): Promise<GeoDataset> {
     east: clamp(center.lon + half, -180, 180),
     north: clamp(center.lat + half, -85, 85),
   };
-  const bbox = bounds.south + ',' + bounds.west + ',' + bounds.north + ',' + bounds.east;
-  const queryText = '[out:json][timeout:35];(way["highway"]["area"!="yes"](' + bbox + ');way["building"](' + bbox + ');way["leisure"~"park|garden|nature_reserve"](' + bbox + ');way["landuse"~"grass|forest|recreation_ground"](' + bbox + ');node["amenity"](' + bbox + '););out geom;';
-  const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+
+  const params = new URLSearchParams({
+    west: bounds.west.toFixed(6),
+    south: bounds.south.toFixed(6),
+    east: bounds.east.toFixed(6),
+    north: bounds.north.toFixed(6),
+  });
+  const extractUrl = '/api/osm/extract?' + params.toString();
+
+  onProgress?.('Retrieving streets, buildings, green spaces and amenities…');
+  let extract: { elements: OSMElement[]; source?: string } | null = null;
   let lastError: Error | null = null;
-  for (const endpoint of endpoints) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-        body: 'data=' + encodeURIComponent(queryText),
-      });
-      if (!response.ok) throw new Error('Map data service returned ' + response.status + '.');
-      const data = await response.json() as OverpassResponse;
-      const dataset = normalizeOverpass(matches[0].display_name, center, bounds, data);
-      if (!dataset.stats.roads || !dataset.nodes.length) throw new Error('No routable streets were found in this map window.');
-      return dataset;
+      const result = await fetchJson<{ elements: OSMElement[]; source?: string }>(extractUrl, 52_000);
+      extract = result.data;
+      break;
     } catch (error) {
       lastError = error instanceof Error ? error : new Error('Unknown map data error.');
+      if (attempt === 0) {
+        onProgress?.('The first map request did not complete. Retrying through the data gateway…');
+        await new Promise((resolve) => globalThis.setTimeout(resolve, 900));
+      }
     }
   }
-  throw new Error(lastError?.message ?? 'OpenStreetMap data could not be loaded. Please retry.');
+  if (!extract) throw new Error(lastError?.message ?? 'OpenStreetMap data could not be loaded. Please retry.');
+
+  onProgress?.('Validating geometry and building the street network…');
+  const dataset = normalizeOverpass(match.display_name, center, bounds, extract);
+  if (dataset.stats.roads === 0 || dataset.stats.networkNodes < 2 || dataset.stats.networkEdges === 0) {
+    throw new Error('The map extract did not contain a usable street network. Try a nearby neighbourhood or a smaller place name.');
+  }
+  datasetCache.set(cacheKey, dataset);
+  onProgress?.('Map import complete.');
+  return dataset;
 }
 
 class MinHeap {
