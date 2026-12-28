@@ -81,3 +81,13 @@ When an OSM extract is loaded, NEXUS calculates green and building coverage, str
 ## Reproducibility and local research workspaces
 
 The experiment panel lets the user select independent replicate count and simulation horizon. Experiments execute inside a Web Worker to keep the interface responsive. The runner reports means and sample standard deviations across independent deterministic seeds. Outputs can be exported as CSV. Named workspaces—including the simulation state, imported OSM extract, and latest experiment results—are stored in browser IndexedDB and can be restored or deleted. This is local persistence only; it does not provide server-side accounts, cross-device sync, or multi-user collaboration.
+
+## OSM-grounded network experiment model
+
+The research workbench also offers a distinct network-grounded experiment, separate from the synthetic Meridian engine. It samples heterogeneous origin–destination trips from imported OpenStreetMap street nodes and computes directed, mode-specific paths over the imported street edges. Walking and motor-accessible graphs use different permitted highway classes and generalized edge costs.
+
+Each replicate fixes its generated population, origins, destinations and mode-choice rolls across the five policy portfolios. This matched design supports replicate-level scenario-minus-baseline comparisons. A simplified edge-occupancy term adds travel-time penalties on heavily reused motorized routes. Outcomes are summarized overall and by the geographic quadrant of trip origin.
+
+The experiment varies three model assumptions one at a time: policy responsiveness, congestion penalty and assumed car speed. It stores replicate-level metrics, paired differences, sensitivity results, model settings and a fingerprint of the directed street graph. The accompanying research protocol is in docs/RESEARCH_PROTOCOL.md.
+
+The network model remains an exploratory model. Walking speed (4.5 km/h), transit speed (20 km/h), and private-vehicle speed (28 km/h) are assumptions. Transit trips reuse the motor-accessible street graph and do not represent actual transit routes, stops, headways or timetables. The occupancy penalty is not a calibrated traffic-flow model. Results are not measured journey times, causal effects, or municipal policy forecasts.
