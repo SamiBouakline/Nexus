@@ -25,7 +25,7 @@ function json(body: unknown, status = 200, cache = 'private, no-store') {
 }
 
 /** A small, user-triggered geocoding endpoint. Results are CDN-cacheable. */
-export default async function handler(request: Request): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
   if (request.method !== 'GET') return json({ error: 'Use GET for place search.' }, 405);
 
   const query = new URL(request.url).searchParams.get('q')?.trim() ?? '';
