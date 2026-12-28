@@ -22,6 +22,8 @@ interface Props {
 interface SourceMetadata {
   name: string;
   url: string;
+  licence: string;
+  asOfDate: string;
   fileName: string;
   importedAt: string;
 }
@@ -57,8 +59,12 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
   const [accessRows, setAccessRows] = useState<AccessObservationRecord[] | null>(null);
   const [facilitySourceName, setFacilitySourceName] = useState('');
   const [facilitySourceUrl, setFacilitySourceUrl] = useState('');
+  const [facilityLicence, setFacilityLicence] = useState('');
+  const [facilityAsOfDate, setFacilityAsOfDate] = useState('');
   const [accessSourceName, setAccessSourceName] = useState('');
   const [accessSourceUrl, setAccessSourceUrl] = useState('');
+  const [accessLicence, setAccessLicence] = useState('');
+  const [accessAsOfDate, setAccessAsOfDate] = useState('');
   const [facilitySource, setFacilitySource] = useState<SourceMetadata | null>(null);
   const [accessSource, setAccessSource] = useState<SourceMetadata | null>(null);
   const [facilityError, setFacilityError] = useState('');
@@ -87,6 +93,8 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
       setFacilitySource({
         name: facilitySourceName.trim() || file.name,
         url: facilitySourceUrl.trim(),
+        licence: facilityLicence.trim(),
+        asOfDate: facilityAsOfDate,
         fileName: file.name,
         importedAt: new Date().toISOString(),
       });
@@ -108,6 +116,8 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
       setAccessSource({
         name: accessSourceName.trim() || file.name,
         url: accessSourceUrl.trim(),
+        licence: accessLicence.trim(),
+        asOfDate: accessAsOfDate,
         fileName: file.name,
         importedAt: new Date().toISOString(),
       });
@@ -206,6 +216,10 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
         <label className="validation-field">SOURCE URL / CATALOGUE RECORD
           <input value={facilitySourceUrl} onChange={(event) => setFacilitySourceUrl(event.target.value)} placeholder="https://…" inputMode="url" />
         </label>
+        <div className="validation-field-pair">
+          <label className="validation-field">SOURCE AS-OF DATE<input type="date" value={facilityAsOfDate} onChange={(event) => setFacilityAsOfDate(event.target.value)} /></label>
+          <label className="validation-field">DATA LICENCE<input value={facilityLicence} onChange={(event) => setFacilityLicence(event.target.value)} placeholder="e.g. Open Government Licence" /></label>
+        </div>
         <label className="validation-upload">
           <Upload size={15} />
           <span><b>{facilitySource?.fileName ?? 'Import facility inventory CSV'}</b><small>latitude, longitude, category · up to 5,000 rows</small></span>
@@ -258,6 +272,10 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
         <label className="validation-field">SOURCE URL / METHODS RECORD
           <input value={accessSourceUrl} onChange={(event) => setAccessSourceUrl(event.target.value)} placeholder="https://…" inputMode="url" />
         </label>
+        <div className="validation-field-pair">
+          <label className="validation-field">SOURCE AS-OF DATE<input type="date" value={accessAsOfDate} onChange={(event) => setAccessAsOfDate(event.target.value)} /></label>
+          <label className="validation-field">DATA LICENCE<input value={accessLicence} onChange={(event) => setAccessLicence(event.target.value)} placeholder="e.g. Open Government Licence" /></label>
+        </div>
         <label className="validation-upload">
           <Upload size={15} />
           <span><b>{accessSource?.fileName ?? 'Import observed walking-time CSV'}</b><small>latitude, longitude, category, observed_minutes · up to 5,000 rows</small></span>
