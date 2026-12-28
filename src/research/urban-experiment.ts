@@ -1,4 +1,4 @@
-import type { AgentProfile, InterventionId, Mode } from '../simulation/types';
+import type { AgentProfile, InterventionId } from '../simulation/types';
 import { chooseAgentMode, createAgentProfile } from '../simulation/agent-behaviour';
 import type { GeoDataset } from '../geography/openstreetmap';
 
