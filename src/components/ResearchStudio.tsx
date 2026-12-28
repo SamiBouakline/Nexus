@@ -456,12 +456,23 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     if (!dataset) return;
     const collection = {
       type: 'FeatureCollection',
-      features: dataset.features.map((feature) => ({
-        type: 'Feature', id: feature.id,
-        properties: { kind: feature.kind, name: feature.name, ...feature.tags },
-        geometry: feature.kind === 'amenity' ? { type: 'Point', coordinates: feature.coordinates[0] }
-          : { type: feature.coordinates.length > 2 && feature.kind !== 'road' ? 'Polygon' : 'LineString', coordinates: feature.kind !== 'road' && feature.coordinates.length > 2 ? [feature.coordinates] : feature.coordinates },
-      })),
+      features: dataset.features.map((feature) => {
+        const coordinates = feature.coordinates;
+        const first = coordinates[0];
+        const last = coordinates[coordinates.length - 1];
+        const closedRing = coordinates.length >= 4 && Boolean(first && last) &&
+          Math.abs(first[0] - last[0]) < 1e-8 && Math.abs(first[1] - last[1]) < 1e-8;
+        const geometry = coordinates.length === 1
+          ? { type: 'Point', coordinates: coordinates[0] }
+          : closedRing
+            ? { type: 'Polygon', coordinates: [coordinates] }
+            : { type: 'LineString', coordinates };
+        return {
+          type: 'Feature', id: feature.id,
+          properties: { kind: feature.kind, name: feature.name, ...feature.tags },
+          geometry,
+        };
+      }),
     };
     downloadFile('nexus-' + dataset.place.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.geojson', JSON.stringify(collection, null, 2), 'application/geo+json');
   };
