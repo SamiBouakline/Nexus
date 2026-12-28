@@ -1107,3 +1107,13 @@ html,body{background:#eeeae0;color:#202a27}body{background-image:radial-gradient
   .network-empty-state { align-items: flex-start; flex-wrap: wrap; }
   .network-empty-state > span { width: 100%; margin-left: 65px; }
 }
+
+.network-model-boundary {
+  margin: 0;
+  padding: 9px 11px;
+  border-left: 2px solid #a47a55;
+  background: rgba(228, 222, 207, .56);
+  color: #77796f;
+  font-size: 9px;
+  line-height: 1.65;
+}
