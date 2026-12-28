@@ -21,7 +21,9 @@ describe('OSM geometry representative points', () => {
 
   it('uses the point itself for node features and a vertex mean for open line geometry', () => {
     expect(representativePoint({ coordinates: [[-79, 43]] })).toEqual({ lon: -79, lat: 43 });
-    expect(representativePoint({ coordinates: [[-79, 43], [-78.999, 43.002]] })).toEqual({ lon: -78.9995, lat: 43.001 });
+    const linePoint = representativePoint({ coordinates: [[-79, 43], [-78.999, 43.002]] });
+    expect(linePoint?.lon).toBeCloseTo(-78.9995, 7);
+    expect(linePoint?.lat).toBeCloseTo(43.001, 7);
   });
 });
 
