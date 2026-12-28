@@ -30,6 +30,8 @@
 .validation-field { display:flex; flex-direction:column; gap:5px; margin-bottom:9px; color:#829181; font:7px var(--mono); letter-spacing:.08em; }
 .validation-field input { width:100%; min-width:0; padding:8px 9px; border:1px solid rgba(195,215,185,.16); border-radius:5px; outline:none; color:#e2ebdc; background:#14221a; font:9px var(--display); letter-spacing:0; }
 .validation-field input:focus { border-color:rgba(213,239,121,.5); }
+.validation-field-pair { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+.validation-field-pair .validation-field { min-width:0; }
 .validation-upload { position:relative; display:flex; align-items:center; gap:10px; min-height:53px; padding:9px 11px; border:1px dashed rgba(213,239,121,.28); border-radius:6px; color:var(--lime); background:rgba(213,239,121,.035); cursor:pointer; }
 .validation-upload>span { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .validation-upload b { overflow:hidden; color:#e4ebdb; font:600 9px var(--display); text-overflow:ellipsis; white-space:nowrap; }
@@ -76,4 +78,4 @@
 .validation-method-footer p { margin:0; font-size:8px; line-height:1.6; }
 .validation-method-footer b { color:#e1edc8; }
 @media (max-width:1050px) { .validation-panels { grid-template-columns:1fr; } .validation-card-copy { min-height:0; } }
-@media (max-width:620px) { .validation-lab { padding:14px; } .validation-lab-header { flex-direction:column; gap:12px; } .validation-source-links { flex-direction:column; align-items:flex-start; } .validation-template-row { align-items:flex-start; flex-direction:column; } .validation-stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .validation-count-strip { grid-template-columns:repeat(2,1fr); } }
+@media (max-width:620px) { .validation-field-pair { grid-template-columns:1fr; gap:0; } .validation-lab { padding:14px; } .validation-lab-header { flex-direction:column; gap:12px; } .validation-source-links { flex-direction:column; align-items:flex-start; } .validation-template-row { align-items:flex-start; flex-direction:column; } .validation-stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .validation-count-strip { grid-template-columns:repeat(2,1fr); } }
