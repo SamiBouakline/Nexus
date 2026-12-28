@@ -8,6 +8,9 @@ import {
   parseAccessObservationCsv,
   parseFacilityReferenceCsv,
 } from '../geography/validation';
+import type { ValidationCategory } from '../geography/validation';
+import { parseReferenceDataFile } from '../geography/reference-data';
+import { boundsIntersectToronto, fetchTorontoParkFacilities, TORONTO_PARKS_FACILITIES_SOURCE } from '../geography/reference-sources';
 import type {
   AccessObservationRecord,
   FacilityReferenceRecord,
@@ -26,6 +29,7 @@ interface SourceMetadata {
   asOfDate: string;
   fileName: string;
   importedAt: string;
+  format?: string;
 }
 
 function saveFile(name: string, content: string, type: string) {
@@ -73,6 +77,8 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
   const [accessStatus, setAccessStatus] = useState('');
   const [facilityTolerance, setFacilityTolerance] = useState(100);
   const [accessTolerance, setAccessTolerance] = useState(150);
+  const [facilityFallbackCategory, setFacilityFallbackCategory] = useState<ValidationCategory>('parks');
+  const [facilityImporting, setFacilityImporting] = useState(false);
 
   const facilityResult = useMemo(
     () => dataset && facilityRows ? compareFacilityInventory(dataset, facilityRows, facilityTolerance) : null,
@@ -97,12 +103,84 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
         asOfDate: facilityAsOfDate,
         fileName: file.name,
         importedAt: new Date().toISOString(),
+        format: 'CSV',
       });
       setFacilityStatus(parsed.records.length.toLocaleString() + ' reference facilities imported. The comparison uses only records inside the current NEXUS study boundary.');
     } catch (error) {
       setFacilityRows(null);
       setFacilitySource(null);
       setFacilityError(error instanceof Error ? error.message : 'Could not read this facility inventory CSV.');
+    }
+  };
+
+  const importFacilityGeoFile = async (file?: File) => {
+    if (!file) return;
+    setFacilityImporting(true);
+    setFacilityError('');
+    setFacilityStatus('');
+    try {
+      const parsed = await parseReferenceDataFile(file, facilityFallbackCategory);
+      setFacilityRows(parsed.records);
+      setFacilitySource({
+        name: facilitySourceName.trim() || file.name,
+        url: facilitySourceUrl.trim(),
+        licence: facilityLicence.trim(),
+        asOfDate: facilityAsOfDate,
+        fileName: file.name,
+        importedAt: new Date().toISOString(),
+        format: file.name.toLowerCase().endsWith('.zip') ? 'Shapefile ZIP' : 'GeoJSON',
+      });
+      const polygonCount = parsed.geometryCounts.polygons + parsed.geometryCounts.multipolygons;
+      const pointCount = parsed.records.length - polygonCount;
+      const warningText = parsed.warnings.length ? ' ' + parsed.warnings.slice(0, 2).join(' ') : '';
+      setFacilityStatus(
+        parsed.records.length.toLocaleString() + ' reference records imported from ' + parsed.featureCount.toLocaleString() +
+        ' source features (' + pointCount.toLocaleString() + ' point records, ' + polygonCount.toLocaleString() +
+        ' polygon records). Polygon references use point-to-boundary matching; they are not area-overlap scores.' + warningText,
+      );
+    } catch (error) {
+      setFacilityRows(null);
+      setFacilitySource(null);
+      setFacilityError(error instanceof Error ? error.message : 'Could not read this geographic reference file.');
+    } finally {
+      setFacilityImporting(false);
+    }
+  };
+
+  const loadTorontoFacilities = async () => {
+    if (!dataset || facilityImporting) return;
+    setFacilityImporting(true);
+    setFacilityError('');
+    setFacilityStatus('');
+    try {
+      const parsed = await fetchTorontoParkFacilities(dataset.bounds);
+      setFacilityRows(parsed.records);
+      setFacilitySource({
+        name: TORONTO_PARKS_FACILITIES_SOURCE.name,
+        url: TORONTO_PARKS_FACILITIES_SOURCE.datasetUrl,
+        licence: TORONTO_PARKS_FACILITIES_SOURCE.licence,
+        asOfDate: TORONTO_PARKS_FACILITIES_SOURCE.asOfDate,
+        fileName: 'ArcGIS FeatureServer query · study-boundary clip',
+        importedAt: new Date().toISOString(),
+        format: 'ArcGIS REST / GeoJSON',
+      });
+      setFacilitySourceName(TORONTO_PARKS_FACILITIES_SOURCE.name);
+      setFacilitySourceUrl(TORONTO_PARKS_FACILITIES_SOURCE.datasetUrl);
+      setFacilityLicence(TORONTO_PARKS_FACILITIES_SOURCE.licence);
+      setFacilityAsOfDate(TORONTO_PARKS_FACILITIES_SOURCE.asOfDate);
+      const parkCount = parsed.records.filter((record) => record.category === 'parks').length;
+      const communityCount = parsed.records.filter((record) => record.category === 'community').length;
+      setFacilityStatus(
+        parsed.records.length.toLocaleString() + ' official Toronto reference points imported: ' +
+        parkCount.toLocaleString() + ' parks and ' + communityCount.toLocaleString() +
+        ' community facilities. Source data last edited 22 April 2026. OSM is compared with this independent inventory; the records are not added to the OSM map.',
+      );
+    } catch (error) {
+      setFacilityRows(null);
+      setFacilitySource(null);
+      setFacilityError(error instanceof Error ? error.message : 'Could not load the City of Toronto reference inventory.');
+    } finally {
+      setFacilityImporting(false);
     }
   };
 
@@ -132,7 +210,7 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
   const exportFacilityReport = () => {
     if (!dataset || !facilityResult || !facilitySource) return;
     saveFile('nexus-facility-validation-' + slug(dataset.place) + '.json', JSON.stringify({
-      schema: 'nexus-validation/facility-inventory/1.0',
+      schema: 'nexus-validation/facility-inventory/1.1',
       project: 'NEXUS',
       studyArea: dataset.place,
       studyBounds: dataset.bounds,
@@ -144,7 +222,8 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
       methodology: [
         'Reference and OSM facilities are compared only within the imported study-area bounding box.',
         'Categories must match the NEXUS canonical service taxonomy.',
-        'Candidate pairs are matched category-by-category using greedy global nearest-first one-to-one matching within the selected tolerance.',
+        'Candidate pairs are category-aware and one-to-one; a maximum-cardinality bipartite match is calculated within the selected distance tolerance, with shorter candidate offsets preferred.',
+        'Polygon reference features use point-in-polygon and point-to-boundary distance against OSM representative points. This is not polygon intersection-over-union or a cadastral boundary accuracy assessment.',
         'Precision and recall describe agreement with this supplied reference inventory; they do not prove either source is complete or error-free.',
         'Results depend on differences in source date, feature definitions, facility granularity, licensing and geographic coverage.',
       ],
@@ -193,10 +272,11 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
       <div className="validation-source-heading"><Database size={15} /><span><b>REFERENCE DATA DISCOVERY</b><small>START WITH A MUNICIPAL OR GOVERNMENT SOURCE</small></span></div>
       <div className="validation-source-links">
         <a href="https://open.toronto.ca/catalogue/" target="_blank" rel="noreferrer">City of Toronto Open Data <span>↗</span></a>
-        <a href="https://open.toronto.ca/catalogue/?owner_division=Parks+%26+Recreation" target="_blank" rel="noreferrer">Toronto parks & recreation datasets <span>↗</span></a>
+        <a href="https://open.toronto.ca/dataset/parks-and-recreation-facilities/" target="_blank" rel="noreferrer">Parks & recreation facilities <span>↗</span></a>
+        <a href="https://open.toronto.ca/dataset/parks/" target="_blank" rel="noreferrer">Toronto park polygons (SHP) <span>↗</span></a>
         <a href="https://open.canada.ca/en/open-maps" target="_blank" rel="noreferrer">Canada Open Maps <span>↗</span></a>
       </div>
-      <p>Look for point inventories with coordinates, update dates and a reusable licence. Toronto's catalogue includes mapped green-space and recreation-facility datasets; check each dataset's definition, coverage and licence before treating it as a benchmark.</p>
+      <p>The Toronto parks/recreation facilities layer is imported on demand and clipped to the active study-area envelope. It contains Park and Community Centre assets, uses the City's Open Government Licence, and its service metadata reports a 22 April 2026 data-edit date. Park polygon boundaries can also be imported from the separate parks Shapefile dataset. Always inspect each source's scope, update date and feature definitions before interpreting agreement.</p>
     </div>
 
     {!dataset && <div className="validation-prerequisite"><Info size={16} /><span>Load a neighbourhood in <b>01 / Geographic ingestion</b> first. Validation is limited to that imported study boundary.</span></div>}
@@ -220,10 +300,29 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
           <label className="validation-field">SOURCE AS-OF DATE<input type="date" value={facilityAsOfDate} onChange={(event) => setFacilityAsOfDate(event.target.value)} /></label>
           <label className="validation-field">DATA LICENCE<input value={facilityLicence} onChange={(event) => setFacilityLicence(event.target.value)} placeholder="e.g. Open Government Licence" /></label>
         </div>
+        <div className="validation-reference-actions">
+          <button type="button" onClick={() => void loadTorontoFacilities()} disabled={!dataset || facilityImporting || !boundsIntersectToronto(dataset.bounds)}>
+            <Database size={13} /> {facilityImporting ? 'Importing reference data…' : 'Fetch official Toronto inventory'}
+          </button>
+          <small>{dataset && boundsIntersectToronto(dataset.bounds) ? 'Study boundary intersects Toronto source coverage.' : 'Toronto source is available only for study areas inside the City of Toronto.'}</small>
+        </div>
         <label className="validation-upload">
           <Upload size={15} />
-          <span><b>{facilitySource?.fileName ?? 'Import facility inventory CSV'}</b><small>latitude, longitude, category · up to 5,000 rows</small></span>
-          <input type="file" accept=".csv,text/csv" disabled={!dataset} onChange={(event) => { void importFacilityFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
+          <span><b>{facilitySource?.fileName ?? 'Import GeoJSON or zipped Shapefile'}</b><small>Point, MultiPoint, Polygon, MultiPolygon · WGS84 · max 50 MB</small></span>
+          <input type="file" accept=".geojson,.json,.zip,application/geo+json,application/json,application/zip" disabled={!dataset || facilityImporting} onChange={(event) => { void importFacilityGeoFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
+        </label>
+        <div className="validation-template-row">
+          <label>FALLBACK CATEGORY
+            <select value={facilityFallbackCategory} onChange={(event) => setFacilityFallbackCategory(event.target.value as ValidationCategory)}>
+              <option value="parks">Parks</option><option value="community">Community</option><option value="education">Education</option><option value="healthcare">Healthcare</option><option value="groceries">Groceries</option><option value="transit">Transit</option>
+            </select>
+          </label>
+          <span className="validation-format-note">Automatic category detection uses source attributes where available.</span>
+        </div>
+        <label className="validation-upload">
+          <FileSpreadsheet size={15} />
+          <span><b>Import CSV inventory (optional)</b><small>latitude, longitude, category · up to 5,000 rows</small></span>
+          <input type="file" accept=".csv,text/csv" disabled={!dataset || facilityImporting} onChange={(event) => { void importFacilityFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
         </label>
         <div className="validation-template-row">
           <button type="button" onClick={() => saveFile('nexus-facility-reference-template.csv', FACILITY_TEMPLATE, 'text/csv;charset=utf-8')}><FileSpreadsheet size={12} /> Download CSV template</button>
@@ -253,7 +352,7 @@ export function ValidationLaboratory({ dataset, accessibility }: Props) {
           <div className="validation-table-scroll"><table className="validation-table"><thead><tr><th>Category</th><th>OSM</th><th>Reference</th><th>Matched</th><th>F1</th></tr></thead><tbody>
             {facilityResult.categories.filter((row) => row.referenceCount || row.osmCount).map((row) => <tr key={row.category}><td>{row.category}</td><td>{row.osmCount}</td><td>{row.referenceCount}</td><td>{row.matched}</td><td>{pct(row.f1)}</td></tr>)}
           </tbody></table></div>
-          <p className="validation-caveat">“OSM-only” and “reference-only” mean unmatched records, not confirmed errors. Different source definitions, dates, site-versus-building granularity and incomplete inventories can all reduce agreement. Matching is greedy nearest-first, not a globally optimal assignment.</p>
+          <p className="validation-caveat">“OSM-only” and “reference-only” mean unmatched records, not confirmed errors. Different source definitions, dates, site-versus-building granularity and incomplete inventories can all reduce agreement. One-to-one matching maximizes the number of pairs within the chosen tolerance; a separate polygon IoU / boundary-accuracy analysis is not currently calculated.</p>
         </div>}
         {!facilityRows && <div className="validation-empty"><ClipboardCheck size={20} /><span><b>No reference inventory loaded</b><small>Import an independently maintained point inventory to calculate agreement.</small></span></div>}
       </article>

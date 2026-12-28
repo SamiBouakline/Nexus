@@ -11,6 +11,8 @@ export interface FacilityReferenceRecord {
   category: ValidationCategory;
   lat: number;
   lon: number;
+  /** WGS84 polygon parts, each containing an outer ring and optional interior rings. */
+  polygons?: Array<Array<Array<[number, number]>>>;
 }
 
 export interface AccessObservationRecord {
@@ -255,10 +257,150 @@ function project(point: { lat: number; lon: number }, center: { lat: number; lon
   };
 }
 
+interface FacilityCandidate {
+  referenceIndex: number;
+  osmIndex: number;
+  distanceM: number;
+  category: ValidationCategory;
+}
+
+function referenceIntersectsBounds(reference: FacilityReferenceRecord, dataset: GeoDataset): boolean {
+  if (!reference.polygons?.length) return insideBounds(dataset, reference);
+  const positions = reference.polygons.flatMap((polygon) => polygon.flat());
+  if (!positions.length) return false;
+  const west = Math.min(...positions.map((point) => point[0]));
+  const east = Math.max(...positions.map((point) => point[0]));
+  const south = Math.min(...positions.map((point) => point[1]));
+  const north = Math.max(...positions.map((point) => point[1]));
+  return east >= dataset.bounds.west && west <= dataset.bounds.east &&
+    north >= dataset.bounds.south && south <= dataset.bounds.north;
+}
+
+function coordinateInsideRing(point: [number, number], ring: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const a = ring[i];
+    const b = ring[j];
+    const crosses = ((a[1] > point[1]) !== (b[1] > point[1])) &&
+      point[0] < ((b[0] - a[0]) * (point[1] - a[1])) / ((b[1] - a[1]) || Number.EPSILON) + a[0];
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function pointSegmentDistance(point: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const denominator = dx * dx + dy * dy;
+  const t = denominator === 0 ? 0 : clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / denominator, 0, 1);
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
+
+/** Distance from an OSM representative point to a reference point or polygon boundary. */
+function distanceToReferenceGeometry(
+  reference: FacilityReferenceRecord,
+  osm: ProjectedFacility,
+  center: { lat: number; lon: number },
+): number {
+  if (!reference.polygons?.length) {
+    return Math.hypot(project(reference, center).x - osm.x, project(reference, center).y - osm.y);
+  }
+  const point: [number, number] = [osm.lon, osm.lat];
+  let nearest = Infinity;
+  for (const polygon of reference.polygons) {
+    const outer = polygon[0];
+    if (outer && coordinateInsideRing(point, outer) && !polygon.slice(1).some((hole) => coordinateInsideRing(point, hole))) return 0;
+    for (const ring of polygon) {
+      for (let index = 0; index < ring.length - 1; index += 1) {
+        nearest = Math.min(nearest, pointSegmentDistance(
+          { x: osm.x, y: osm.y },
+          project({ lon: ring[index][0], lat: ring[index][1] }, center),
+          project({ lon: ring[index + 1][0], lat: ring[index + 1][1] }, center),
+        ));
+      }
+    }
+  }
+  return nearest;
+}
+
+/** Maximum-cardinality one-to-one matching; candidate order favours shorter offsets. */
+function maximumCardinalityMatches(
+  candidates: FacilityCandidate[],
+  referenceCount: number,
+  osmCount: number,
+): Array<{ referenceIndex: number; osmIndex: number; distanceM: number; category: ValidationCategory }> {
+  const adjacency: FacilityCandidate[][] = Array.from({ length: referenceCount }, () => []);
+  const byPair = new Map<string, FacilityCandidate>();
+  for (const candidate of candidates) {
+    adjacency[candidate.referenceIndex].push(candidate);
+    byPair.set(candidate.referenceIndex + ':' + candidate.osmIndex, candidate);
+  }
+  adjacency.forEach((items) => items.sort((a, b) => a.distanceM - b.distanceM || a.osmIndex - b.osmIndex));
+  const pairReference = new Array<number>(referenceCount).fill(-1);
+  const pairOsm = new Array<number>(osmCount).fill(-1);
+  const distance = new Array<number>(referenceCount).fill(Infinity);
+  let shortestAugmentingPath = Infinity;
+
+  const breadthFirstSearch = (): boolean => {
+    const queue: number[] = [];
+    let head = 0;
+    shortestAugmentingPath = Infinity;
+    for (let reference = 0; reference < referenceCount; reference += 1) {
+      if (pairReference[reference] < 0) { distance[reference] = 0; queue.push(reference); }
+      else distance[reference] = Infinity;
+    }
+    while (head < queue.length) {
+      const reference = queue[head++];
+      if (distance[reference] >= shortestAugmentingPath) continue;
+      for (const candidate of adjacency[reference]) {
+        const pairedReference = pairOsm[candidate.osmIndex];
+        if (pairedReference < 0) shortestAugmentingPath = distance[reference] + 1;
+        else if (distance[pairedReference] === Infinity) {
+          distance[pairedReference] = distance[reference] + 1;
+          queue.push(pairedReference);
+        }
+      }
+    }
+    return shortestAugmentingPath !== Infinity;
+  };
+
+  const depthFirstSearch = (reference: number): boolean => {
+    for (const candidate of adjacency[reference]) {
+      const pairedReference = pairOsm[candidate.osmIndex];
+      if (
+        (pairedReference < 0 && distance[reference] + 1 === shortestAugmentingPath) ||
+        (pairedReference >= 0 && distance[pairedReference] === distance[reference] + 1 && depthFirstSearch(pairedReference))
+      ) {
+        pairReference[reference] = candidate.osmIndex;
+        pairOsm[candidate.osmIndex] = reference;
+        return true;
+      }
+    }
+    distance[reference] = Infinity;
+    return false;
+  };
+
+  while (breadthFirstSearch()) {
+    for (let reference = 0; reference < referenceCount; reference += 1) {
+      if (pairReference[reference] < 0) depthFirstSearch(reference);
+    }
+  }
+
+  const matches: Array<{ referenceIndex: number; osmIndex: number; distanceM: number; category: ValidationCategory }> = [];
+  pairReference.forEach((osmIndex, referenceIndex) => {
+    if (osmIndex < 0) return;
+    const candidate = byPair.get(referenceIndex + ':' + osmIndex);
+    if (candidate) matches.push(candidate);
+  });
+  return matches;
+}
+
 /**
- * Compares a point inventory with OSM-derived facilities using category-aware,
- * greedy one-to-one nearest matching. It is an inventory agreement audit,
- * not proof that either source is complete or that both use identical definitions.
+ * Compares independent reference facilities with OSM-derived mapped facilities.
+ * Matching is category-aware and one-to-one, maximizing the number of valid pairs
+ * within the selected tolerance. Polygon references use point-in-polygon and
+ * point-to-boundary distance against OSM representative points; this is not a
+ * polygon-overlap or area-IoU test.
  */
 export function compareFacilityInventory(
   dataset: GeoDataset,
@@ -266,7 +408,7 @@ export function compareFacilityInventory(
   requestedToleranceM = 100,
 ): FacilityValidationResult {
   const toleranceM = clamp(requestedToleranceM, 25, 1000);
-  const inAreaReferences = references.filter((item) => insideBounds(dataset, item));
+  const inAreaReferences = references.filter((item) => referenceIntersectsBounds(item, dataset));
   const osmFacilities: ProjectedFacility[] = dataset.features.flatMap((feature) => {
     if ((feature.kind !== 'amenity' && feature.kind !== 'green') || isExplicitlyPrivate(feature)) return [];
     const category = classifyServiceFeature(feature);
@@ -285,9 +427,25 @@ export function compareFacilityInventory(
     buckets.set(key, bucket);
   }
 
-  const osmIndexById = new Map(osmFacilities.map((item, index) => [item.id, index]));
-  const candidates: { referenceIndex: number; osmIndex: number; distanceM: number; category: ValidationCategory }[] = [];
+  const candidates: FacilityCandidate[] = [];
+  const osmIndexById = new Map(osmFacilities.map((feature, index) => [feature.id, index]));
   inAreaReferences.forEach((reference, referenceIndex) => {
+    if (reference.polygons?.length) {
+      const positions = reference.polygons.flatMap((polygon) => polygon.flat());
+      const padLat = toleranceM / 110_574;
+      const padLon = toleranceM / (111_320 * Math.max(0.2, Math.cos(dataset.center.lat * Math.PI / 180)));
+      const west = Math.min(...positions.map((point) => point[0])) - padLon;
+      const east = Math.max(...positions.map((point) => point[0])) + padLon;
+      const south = Math.min(...positions.map((point) => point[1])) - padLat;
+      const north = Math.max(...positions.map((point) => point[1])) + padLat;
+      osmFacilities.forEach((osm, osmIndex) => {
+        if (osm.category !== reference.category || osm.lon < west || osm.lon > east || osm.lat < south || osm.lat > north) return;
+        const distanceM = distanceToReferenceGeometry(reference, osm, dataset.center);
+        if (distanceM <= toleranceM) candidates.push({ referenceIndex, osmIndex, distanceM, category: reference.category });
+      });
+      return;
+    }
+
     const point = project(reference, dataset.center);
     const bx = Math.floor(point.x / cellSize);
     const by = Math.floor(point.y / cellSize);
@@ -304,29 +462,17 @@ export function compareFacilityInventory(
       }
     }
   });
-  candidates.sort((a, b) => a.distanceM - b.distanceM || a.referenceIndex - b.referenceIndex || a.osmIndex - b.osmIndex);
 
-  const matchedReferences = new Set<number>();
-  const matchedOsm = new Set<number>();
-  const matches: FacilityValidationResult['matches'] = [];
-  for (const candidate of candidates) {
-    if (matchedReferences.has(candidate.referenceIndex) || matchedOsm.has(candidate.osmIndex)) continue;
-    matchedReferences.add(candidate.referenceIndex);
-    matchedOsm.add(candidate.osmIndex);
-    matches.push({
-      referenceId: inAreaReferences[candidate.referenceIndex].id,
-      osmId: osmFacilities[candidate.osmIndex].id,
-      category: candidate.category,
-      distanceM: haversineMeters(inAreaReferences[candidate.referenceIndex], {
-        lat: osmFacilities[candidate.osmIndex].lat,
-        lon: osmFacilities[candidate.osmIndex].lon,
-      }),
-    });
-  }
-
+  const matchedPairs = maximumCardinalityMatches(candidates, inAreaReferences.length, osmFacilities.length);
+  const matches: FacilityValidationResult['matches'] = matchedPairs.map((candidate) => ({
+    referenceId: inAreaReferences[candidate.referenceIndex].id,
+    osmId: osmFacilities[candidate.osmIndex].id,
+    category: candidate.category,
+    distanceM: candidate.distanceM,
+  }));
   const matched = matches.length;
-  const falsePositives = osmFacilities.length - matchedOsm.size;
-  const falseNegatives = inAreaReferences.length - matchedReferences.size;
+  const falsePositives = osmFacilities.length - matched;
+  const falseNegatives = inAreaReferences.length - matched;
   const overall = metricsFromCounts(matched, falsePositives, falseNegatives);
   const categories = CATEGORY_IDS.map((category) => {
     const referenceCount = inAreaReferences.filter((item) => item.category === category).length;

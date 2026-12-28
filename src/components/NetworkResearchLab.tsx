@@ -49,14 +49,11 @@ const ZONE_LABELS: Record<ZoneId, string> = {
   'south-east': 'South east',
 };
 
-function confidenceHalfWidth(sd: number, count: number): number {
-  return 1.96 * sd / Math.sqrt(Math.max(1, count));
-}
-
 export function NetworkResearchLab({ dataset }: Props) {
   const [replicates, setReplicates] = useState(8);
   const [agents, setAgents] = useState(40);
   const [baseSeed, setBaseSeed] = useState('20261227');
+  const [demandSamplingModel, setDemandSamplingModel] = useState<'uniform' | 'built-form-proxy'>('built-form-proxy');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState<NetworkExperimentReport | null>(null);
@@ -102,6 +99,7 @@ export function NetworkResearchLab({ dataset }: Props) {
       replicates,
       agentsPerReplicate: agents,
       baseSeed: seed,
+      demandSamplingModel,
     };
     worker.postMessage({ type: 'run-network-study', dataset, options });
   };
@@ -161,6 +159,12 @@ export function NetworkResearchLab({ dataset }: Props) {
             <option value={96}>96 travellers</option>
           </select>
         </label>
+        <label>DEMAND SAMPLING
+          <select value={demandSamplingModel} onChange={(event) => setDemandSamplingModel(event.target.value as 'uniform' | 'built-form-proxy')}>
+            <option value="built-form-proxy">Built-form activity proxy</option>
+            <option value="uniform">Uniform baseline</option>
+          </select>
+        </label>
         <label>REPRODUCIBILITY SEED
           <input value={baseSeed} inputMode="numeric" onChange={(event) => setBaseSeed(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} />
         </label>
@@ -178,7 +182,7 @@ export function NetworkResearchLab({ dataset }: Props) {
       <span>PAIRED COUNTERFACTUALS</span>
       <span>PARAMETER SENSITIVITY</span>
     </div>
-    <p className="network-model-boundary">MODEL BOUNDARY / Travellers and trip demand are synthetic and sampled uniformly from mapped street nodes. Policy portfolios change assumed mode-choice behaviour; this version does not rebuild streets, model population density, or ingest real transit schedules or observed traffic.</p>
+    <p className="network-model-boundary">MODEL BOUNDARY / Travellers remain synthetic. The built-form option weights trip origins and destinations using nearby OSM building and amenity density; it is an activity proxy, not population or observed travel demand. Uniform sampling is retained as a baseline. Policy portfolios change assumed mode-choice behaviour; this version does not rebuild streets, or ingest GTFS schedules or observed traffic.</p>
 
     {report ? <>
       <div className="network-report-head">
@@ -202,7 +206,7 @@ export function NetworkResearchLab({ dataset }: Props) {
             const time = scenario.metrics.meanTravelTimeMin;
             const width = Math.max(2, time.mean / maxTravelTime * 100);
             return <div className="network-chart-row" key={scenario.id}>
-              <div className="network-chart-label"><b>{scenario.name}</b><small>{time.mean.toFixed(2)} ± {time.standardDeviation.toFixed(2)} min</small></div>
+              <div className="network-chart-label"><b>{scenario.name}</b><small>{time.mean.toFixed(2)} ± {time.standardDeviation.toFixed(2)} min · {time.confidenceInterval95 ? '95% CI ' + time.confidenceInterval95.lower.toFixed(2) + '–' + time.confidenceInterval95.upper.toFixed(2) : 'CI n/a'}</small></div>
               <div className="network-chart-track"><span style={{ width: width + '%' }} /></div>
               <strong>{scenario.metrics.carSharePct.mean.toFixed(1)}% <small>car</small></strong>
             </div>;
@@ -213,7 +217,7 @@ export function NetworkResearchLab({ dataset }: Props) {
             <thead><tr><th>Policy portfolio</th><th>Trip time</th><th>Walk</th><th>Transit*</th><th>Car</th><th>Unrouted</th></tr></thead>
             <tbody>{report.scenarios.map((scenario) => <tr key={scenario.id}>
               <td><b>{scenario.name}</b></td>
-              <td>{scenario.metrics.meanTravelTimeMin.mean.toFixed(2)} ± {scenario.metrics.meanTravelTimeMin.standardDeviation.toFixed(2)} min</td>
+              <td>{scenario.metrics.meanTravelTimeMin.mean.toFixed(2)} ± {scenario.metrics.meanTravelTimeMin.standardDeviation.toFixed(2)} min <small>{scenario.metrics.meanTravelTimeMin.confidenceInterval95 ? '[' + scenario.metrics.meanTravelTimeMin.confidenceInterval95.lower.toFixed(2) + ', ' + scenario.metrics.meanTravelTimeMin.confidenceInterval95.upper.toFixed(2) + ']' : '—'}</small></td>
               <td>{scenario.metrics.walkingSharePct.mean.toFixed(1)}%</td>
               <td>{scenario.metrics.transitSharePct.mean.toFixed(1)}%</td>
               <td>{scenario.metrics.carSharePct.mean.toFixed(1)}%</td>
@@ -233,17 +237,17 @@ export function NetworkResearchLab({ dataset }: Props) {
               <thead><tr><th>Portfolio</th><th>Trip time Δ</th><th>Car Δ</th><th>Walk Δ</th></tr></thead>
               <tbody>{report.counterfactuals.map((item) => {
                 const time = item.deltas.meanTravelTimeMin;
-                const ci = confidenceHalfWidth(time.standardDeviation, report.settings.replicates);
+                const ci = time.confidenceInterval95;
                 return <tr key={item.scenarioId}>
                   <td><b>{item.scenarioName}</b></td>
-                  <td>{time.mean > 0 ? '+' : ''}{time.mean.toFixed(2)} <small>[{(time.mean - ci).toFixed(2)}, {(time.mean + ci).toFixed(2)}]</small></td>
+                  <td>{time.mean > 0 ? '+' : ''}{time.mean.toFixed(2)} <small>{ci ? '[' + ci.lower.toFixed(2) + ', ' + ci.upper.toFixed(2) + ']' : '—'}</small></td>
                   <td>{item.deltas.carSharePct.mean > 0 ? '+' : ''}{item.deltas.carSharePct.mean.toFixed(1)} pp</td>
                   <td>{item.deltas.walkingSharePct.mean > 0 ? '+' : ''}{item.deltas.walkingSharePct.mean.toFixed(1)} pp</td>
                 </tr>;
               })}</tbody>
             </table>
           </div>
-          <p className="network-caption">Intervals are approximate normal 95% intervals for the paired mean difference across the chosen synthetic replicates. They do not support causal claims about a real city.</p>
+          <p className="network-caption">Intervals use a two-sided Student-t 95% critical value on replicate-level statistics; paired scenario deltas use within-replicate differences. All intervals are conditional on the synthetic model and chosen OSM extract, not confidence statements about real-world city outcomes.</p>
         </section>
 
         <section className="network-analysis-card">

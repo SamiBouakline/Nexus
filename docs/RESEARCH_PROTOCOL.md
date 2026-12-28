@@ -12,11 +12,15 @@ A study consumes:
 - A replicate count (4–32).
 - A traveller population size (8–96 per replicate).
 
-The report stores the study-area label, OSM load time, bounding box, network counts, a fingerprint of the directed nodes and edges, settings, methodology, per-replicate scenario metrics, paired deltas, and sensitivity outputs. The fingerprint identifies the routing graph used by the experiment; it does not replace archiving the associated GeoJSON extract. OpenStreetMap data can change after an import.
+The report stores the study-area label, OSM load time, bounding box, network counts, a fingerprint of the directed nodes, edges and mapped features, chosen demand sampling mode, settings, methodology, per-replicate scenario metrics, paired deltas and sensitivity outputs. The fingerprint identifies the geography used by the experiment; it does not replace archiving the associated GeoJSON extract. OpenStreetMap data can change after an import.
 
 ## Spatial population and route assignment
 
-Each replicate generates a deterministic heterogeneous population using NEXUS traveller profiles. Each traveller receives an origin and destination selected uniformly from the imported routable street nodes. This is not weighted by census population, housing, employment, amenities, or observed trip demand. The origin is assigned to one of four geographic quadrants relative to the study-area centre.
+Each replicate generates a deterministic heterogeneous population using NEXUS traveller profiles. The user can select one of two sampling designs:
+- **Uniform baseline:** origins and destinations are sampled equally from eligible routable street nodes.
+- **Built-form activity proxy (default):** origin node weights increase with nearby OSM buildings and amenities; destination node weights emphasize nearby mapped amenities and apply a smaller building-context term. Features are counted within 250 m and weights are bounded to avoid excluding poorly mapped areas.
+
+The second design is an exploratory spatial activity proxy, not census population, employment, land-use designation, parcel occupancy, a survey-derived OD matrix, or observed travel demand. Mapped completeness varies across places. When no building/amenity features are available, it falls back to uniform sampling and records that effective mode in the report. Both designs use deterministic seeded sampling; weights are precomputed once and reused across a replicate ensemble. The origin is assigned to one of four geographic quadrants relative to the study-area centre.
 
 Two directed graphs are constructed from OSM highway classes:
 - The walking graph excludes motorway and motorway-link edges and applies lower generalized route costs to mapped pedestrian-friendly classes.
@@ -43,7 +47,7 @@ Three assumptions are varied one at a time for the integrated policy package:
 - Congestion penalty: 0.5×, 1.0× and 1.5×.
 - Assumed private-vehicle speed: 20, 28 and 36 km/h.
 
-Replicate standard deviations describe variation across deterministic synthetic populations. Counterfactual differences are paired by replicate; the report gives an approximate normal 95% interval for the mean paired difference. These summaries quantify uncertainty within this particular model design. They do not quantify uncertainty about real city outcomes and do not establish policy causality.
+Replicate standard deviations describe variation across deterministic synthetic populations. Each aggregate mean includes a Student-t 95% interval based on the sample size and replicate-level standard deviation. Counterfactual differences are paired by replicate before the interval is calculated. These summaries quantify uncertainty within this particular model design. They do not quantify uncertainty about real city outcomes and do not establish policy causality.
 
 ## Assumed speeds and critical limitations
 
@@ -54,3 +58,14 @@ Behavioural coefficients are design assumptions, not empirically estimated elast
 ## Research artifacts
 
 The JSON export is the canonical machine-readable record and contains scenario summaries, replicate-level metric values, paired counterfactual deltas, sensitivity sweeps and methodology. The Markdown export is a human-readable summary. The CSV export contains scenario-level means and sample standard deviations. Export the associated GeoJSON extract alongside the report when archiving a study.
+
+
+## Independent validation and reference geometry
+
+Facility inventory validation accepts independent CSV point records or GeoJSON / zipped Shapefile data containing points, multipoints, polygons or multipolygons. Geographic inputs must be WGS84 (EPSG:4326). The Toronto Parks and Recreation Facilities ArcGIS service can be queried directly when the active study area intersects the municipality. Toronto park polygon Shapefiles can be downloaded from the City's Open Data catalogue and imported separately. The source name, URL, edit/as-of date, licence, filename and import timestamp should travel with the comparison report.
+
+Facility matching is category-aware and one-to-one. The algorithm maximizes valid pairs within the selected distance tolerance. For polygon references, an OSM representative point is considered a match when it falls inside the polygon or within the tolerance of an exterior or interior ring. This is not an area-overlap or boundary-accuracy metric. Park point-in-polygon matching can establish that a mapped OSM representative point falls in a supplied municipal park polygon, but cannot determine whether the two mapped boundaries agree.
+
+The walking-time validator requires independently observed walking-time records. It pairs each observation with a nearby accessibility grid sample and computes error summaries. A grid cell can be reused, so this does not establish route-level validation and should only be used when observed and modelled trips share comparable origin, destination, category, travel mode, temporal conditions and access definition.
+
+A high precision, recall or F1 value means agreement with the selected reference dataset under the selected category and distance rules. It does not prove completeness, positional accuracy, or truth. Source date, feature semantics, public/private scope, asset granularity and extent must be reviewed before drawing conclusions.
