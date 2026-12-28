@@ -30,13 +30,14 @@ export function createAgentProfile(seed: number): { profile: AgentProfile; seed:
   return { profile, seed: random.state() };
 }
 
-export function chooseAgentMode(profile: AgentProfile, interventions: InterventionId[], roll: number): Mode {
+export function chooseAgentMode(profile: AgentProfile, interventions: InterventionId[], roll: number, responseScale = 1): Mode {
   const active = (id: InterventionId) => interventions.includes(id);
-  const car = profile.carPreference + (active('congestion-pricing') ? -0.32 * profile.costSensitivity : 0) +
-    (active('rapid-transit') ? -0.12 * profile.transitAffinity : 0) + (active('pedestrian-core') ? -0.07 : 0);
-  const transit = profile.transitAffinity + (active('rapid-transit') ? 0.28 : 0) + (active('mixed-use') ? 0.06 : 0);
-  const walk = profile.walkTolerance + (active('pedestrian-core') ? 0.2 : 0) +
-    (active('green-network') ? 0.04 : 0) + (active('mixed-use') ? 0.08 : 0) - (profile.accessibilityNeed ? 0.12 : 0);
+  const response = Number.isFinite(responseScale) ? Math.max(0, responseScale) : 1;
+  const car = profile.carPreference + response * ((active('congestion-pricing') ? -0.32 * profile.costSensitivity : 0) +
+    (active('rapid-transit') ? -0.12 * profile.transitAffinity : 0) + (active('pedestrian-core') ? -0.07 : 0));
+  const transit = profile.transitAffinity + response * ((active('rapid-transit') ? 0.28 : 0) + (active('mixed-use') ? 0.06 : 0));
+  const walk = profile.walkTolerance + response * ((active('pedestrian-core') ? 0.2 : 0) +
+    (active('green-network') ? 0.04 : 0) + (active('mixed-use') ? 0.08 : 0)) - (profile.accessibilityNeed ? 0.12 : 0);
   const utilities = [Math.exp(car * 1.45), Math.exp(walk * 1.45), Math.exp(transit * 1.45)];
   const total = utilities.reduce((sum, n) => sum + n, 0);
   const threshold = Math.min(0.999999, Math.max(0, roll)) * total;
