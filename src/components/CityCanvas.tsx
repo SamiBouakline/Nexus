@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { MouseEvent } from 'react';
 import type { CityState, Layer } from '../simulation/types';
-import { getAgentPosition, getRoadLoad, GRID, nodePosition } from '../simulation/engine';
+import { getAgentPosition, getRoadLoad, GRID } from '../simulation/engine';
 
 interface Props {
   state: CityState;
