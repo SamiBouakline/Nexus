@@ -364,8 +364,10 @@ function makePopulation(
       walkPath = shortestPath(walkGraph, origin.id, destination.id);
       roadPath = shortestPath(roadGraph, origin.id, destination.id);
       if (walkPath || roadPath) break;
-      origin = nodes[Math.floor(random() * nodes.length)];
-      destination = nodes[Math.floor(random() * nodes.length)];
+      if (attempt < 23) {
+        origin = nodes[Math.floor(random() * nodes.length)];
+        destination = nodes[Math.floor(random() * nodes.length)];
+      }
     }
     const generated = createAgentProfile(Math.floor(random() * 0x7fffffff) + 1);
     const profile = generated.profile;
@@ -427,11 +429,11 @@ function evaluatePopulation(
 
   for (const item of selected) {
     const zone = item.trip.zone;
-    zoneRuns[zone].trips += 1;
     if (!item.path) {
       unreachable += 1;
       continue;
     }
+    zoneRuns[zone].trips += 1;
     if (item.mode === 'walk') walking += 1;
     else if (item.mode === 'transit') transit += 1;
     else cars += 1;
@@ -630,7 +632,7 @@ export function runUrbanNetworkExperiment(
     },
     methodology: [
       'The study area is an OpenStreetMap extract. Origin and destination points are sampled from its mapped street graph, not from the synthetic Meridian grid.',
-      'Each replicate creates a heterogeneous traveller population using deterministic seeded behavioural profiles. Each trip is snapped to directed OSM street edges and routed with Dijkstra shortest-path search.',
+      'Each replicate creates a heterogeneous traveller population using deterministic seeded behavioural profiles. Replicate seeds are derived from the base seed and a fixed integer stride. Each trip is snapped to directed OSM street edges and routed with Dijkstra shortest-path search.',
       'Walking routes exclude motorway classes and favour pedestrian streets where mapped. Motorized routes exclude pedestrian-only classes and preserve the direction of OSM one-way edges.',
       'A matched design reuses the same sampled origins, destinations, profiles and random choice values across every policy portfolio within a replicate. Reported policy deltas are paired against the no-new-policy baseline.',
       'Edge occupancy creates a simplified endogenous congestion penalty for car and motorized trips. The model does not estimate calibrated traffic flow, capacity, queues or observed travel times.',
