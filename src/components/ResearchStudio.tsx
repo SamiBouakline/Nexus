@@ -109,7 +109,7 @@ function CityMap({
   ).slice(0, 700);
   const layerMeta = SPATIAL_LAYER_OPTIONS.find((option) => option.id === layer);
   const amenities = useMemo(() => {
-    const cellSize = zoom < 1.45 ? 27 : zoom < 2.35 ? 21 : 16;
+    const cellSize = Math.max(8, 27 - (zoom - 1) * 4.2);
     const buckets = new Map<string, {
       features: GeoDataset['features'];
       x: number;
@@ -492,10 +492,10 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
             <div className="spatial-layer-control"><span>MAP LAYER</span><div role="group" aria-label="Environmental map layer">
               {SPATIAL_LAYER_OPTIONS.map((option) => <button key={option.id} className={spatialLayer === option.id ? 'active' : ''} aria-pressed={spatialLayer === option.id} onClick={() => setSpatialLayer(option.id)}>{option.label}</button>)}
             </div></div>
-            <div className="spatial-view-control" role="group" aria-label="Environmental scenario comparison">
+            {spatialLayer !== "accessibility" && <div className="spatial-view-control" role="group" aria-label="Environmental scenario comparison">
               <button className={spatialView === 'baseline' ? 'active' : ''} aria-pressed={spatialView === 'baseline'} onClick={() => setSpatialView('baseline')}>BASELINE</button>
               <button className={spatialView === 'scenario' ? 'active' : ''} aria-pressed={spatialView === 'scenario'} onClick={() => setSpatialView('scenario')}>POLICY PATH</button>
-            </div>
+            </div>}
           </div>
           <div className="amenity-explorer" aria-label="Amenity category filters">
             <div className="amenity-explorer-heading"><span>PLACE CATEGORIES</span><small>{dataset.features.filter((feature) => feature.kind === 'amenity').length.toLocaleString()} MAPPED PLACES</small></div>
@@ -515,11 +515,11 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
           </div>
           <div className="osm-map-wrap">
             <div className="map-zoom-controls" role="toolbar" aria-label="Map zoom controls">
-              <button type="button" aria-label="Zoom in" onClick={() => { setMapFocus((current) => current ?? dataset.center); setMapZoom((current) => Math.min(4, Number((current + 0.5).toFixed(1)))); }} disabled={mapZoom >= 4}>+</button>
+              <button type="button" aria-label="Zoom in" onClick={() => { setMapFocus((current) => current ?? dataset.center); setMapZoom((current) => Math.min(6, Number((current + 0.5).toFixed(1)))); }} disabled={mapZoom >= 6}>+</button>
               <button type="button" aria-label="Zoom out" onClick={() => { const next = Math.max(1, Number((mapZoom - 0.5).toFixed(1))); setMapZoom(next); if (next === 1) setMapFocus(null); }} disabled={mapZoom <= 1}>−</button>
               <button type="button" aria-label="Reset map view" onClick={() => { setMapZoom(1); setMapFocus(null); }}>RESET</button>
             </div>
-            <CityMap dataset={dataset} state={state} onRouteChange={chooseRoutePoint} route={route} layer={spatialLayer} view={spatialView} amenityFilters={amenityFilters} selectedAmenity={selectedAmenity} onSelectAmenity={setSelectedAmenity} zoom={mapZoom} focus={mapFocus ?? dataset.center} onZoomIn={(lat, lon) => { setMapFocus({ lat, lon }); setMapZoom((current) => Math.min(4, Number((current + 0.75).toFixed(2)))); }} accessibility={accessibilityAnalysis} accessibilityCategory={accessibilityCategory} />
+            <CityMap dataset={dataset} state={state} onRouteChange={chooseRoutePoint} route={route} layer={spatialLayer} view={spatialView} amenityFilters={amenityFilters} selectedAmenity={selectedAmenity} onSelectAmenity={setSelectedAmenity} zoom={mapZoom} focus={mapFocus ?? dataset.center} onZoomIn={(lat, lon) => { setMapFocus({ lat, lon }); setMapZoom((current) => Math.min(6, Number((current + 0.75).toFixed(2)))); }} accessibility={accessibilityAnalysis} accessibilityCategory={accessibilityCategory} />
           </div>
           {spatialLayer !== 'streets' && <div className="spatial-map-legend">
             <span><b>{SPATIAL_LAYER_OPTIONS.find((option) => option.id === spatialLayer)?.description}</b><small>{spatialLayer === 'accessibility' ? 'ESTIMATED WALKING MINUTES · OSM PEDESTRIAN NETWORK' : spatialView === 'baseline' ? 'NO-NEW-POLICY REFERENCE' : 'ACTIVE POLICY SCENARIO'}{spatialLayer !== 'accessibility' && ' · RELATIVE INDEX, NOT A PHYSICAL UNIT'}</small></span>
