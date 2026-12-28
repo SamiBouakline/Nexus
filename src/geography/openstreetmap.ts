@@ -19,6 +19,10 @@ export interface StreetEdge {
   to: string;
   distanceM: number;
   highway: string;
+  /** OSM-derived pedestrian-access screening; optional for legacy saved workspaces. */
+  walkable?: boolean;
+  /** Whether pedestrians may travel opposite the stored edge direction. */
+  walkReverse?: boolean;
 }
 
 export interface GeoDataset {
@@ -61,11 +65,27 @@ function isGreen(tags: Record<string, string>): boolean {
 }
 
 function kindFor(tags: Record<string, string>): GeoKind | null {
-  if (tags.highway && tags.area !== 'yes' && tags.highway !== 'construction' && tags.highway !== 'proposed') return 'road';
+  if (tags.highway && tags.area !== 'yes' && tags.highway !== 'construction' && tags.highway !== 'proposed' && tags.highway !== 'bus_stop') return 'road';
+  const mappedService = Boolean(
+    tags.amenity || tags.shop || tags.tourism || tags.healthcare || tags.public_transport ||
+    tags.highway === 'bus_stop' || tags.railway === 'station' || tags.railway === 'halt' ||
+    tags.railway === 'tram_stop' || tags.railway === 'subway_entrance' ||
+    (tags.leisure && !isGreen(tags)),
+  );
+  if (mappedService) return 'amenity';
   if (tags.building && tags.building !== 'no') return 'building';
   if (isGreen(tags)) return 'green';
-  if (tags.amenity || tags.shop || tags.tourism) return 'amenity';
   return null;
+}
+
+function pedestrianAccess(tags: Record<string, string>, highway: string): { walkable: boolean; walkReverse: boolean } {
+  const explicitFootAccess = tags.foot;
+  const deniedByGeneralAccess = (tags.access === 'no' || tags.access === 'private') && !explicitFootAccess;
+  const deniedByFootAccess = explicitFootAccess === 'no' || explicitFootAccess === 'private' || explicitFootAccess === 'use_sidepath';
+  const restrictedHighway = highway === 'motorway' || highway === 'motorway_link' || highway === 'raceway';
+  const walkable = !deniedByGeneralAccess && !deniedByFootAccess && (!restrictedHighway || explicitFootAccess === 'yes');
+  const walkReverse = tags['oneway:foot'] !== 'yes' && tags['oneway:foot'] !== '1' && tags['foot:backward'] !== 'no';
+  return { walkable, walkReverse };
 }
 
 const MAX_FEATURES = 12_000;
@@ -106,7 +126,7 @@ export function normalizeOverpass(place: string, center: { lat: number; lon: num
     features.push({
       id: featureId,
       kind,
-      name: tags.name ?? tags['name:en'] ?? tags.amenity ?? tags.shop ?? tags.tourism ?? tags.highway ?? tags.building ?? 'Unnamed feature',
+      name: tags.name ?? tags['name:en'] ?? tags.amenity ?? tags.shop ?? tags.healthcare ?? tags.public_transport ?? tags.railway ?? tags.tourism ?? tags.leisure ?? tags.highway ?? tags.building ?? 'Unnamed feature',
       tags,
       coordinates,
     });
@@ -122,13 +142,15 @@ export function normalizeOverpass(place: string, center: { lat: number; lon: num
     });
     const oneway = tags.oneway === 'yes' || tags.oneway === '1' || tags.junction === 'roundabout';
     const reverseOnly = tags.oneway === '-1';
+    const highway = tags.highway ?? 'road';
+    const access = pedestrianAccess(tags, highway);
     for (let i = 0; i < roadNodes.length - 1; i += 1) {
       const from = roadNodes[i];
       const to = roadNodes[i + 1];
       const distanceM = distanceMeters(from, to);
       if (distanceM < 0.5) continue;
-      if (!reverseOnly) edges.push({ from: from.id, to: to.id, distanceM, highway: tags.highway ?? 'road' });
-      if (!oneway || reverseOnly) edges.push({ from: to.id, to: from.id, distanceM, highway: tags.highway ?? 'road' });
+      if (!reverseOnly) edges.push({ from: from.id, to: to.id, distanceM, highway, ...access });
+      if (!oneway || reverseOnly) edges.push({ from: to.id, to: from.id, distanceM, highway, ...access });
     }
 
     if (features.length > MAX_FEATURES || nodes.size > MAX_NETWORK_NODES || edges.length > MAX_NETWORK_EDGES) {
@@ -308,7 +330,7 @@ export type RouteMode = 'drive' | 'walk' | 'balanced';
 function edgeCost(edge: StreetEdge, mode: RouteMode): number {
   const highway = edge.highway;
   if (mode === 'walk') {
-    if (highway === 'motorway' || highway === 'motorway_link') return Infinity;
+    if (edge.walkable === false || highway === 'motorway' || highway === 'motorway_link' || highway === 'raceway') return Infinity;
     const preference = ['footway', 'pedestrian', 'path', 'steps', 'living_street', 'residential', 'service'];
     const index = preference.indexOf(highway);
     return edge.distanceM * (index >= 0 ? 0.72 + index * 0.035 : 1.2);
@@ -327,10 +349,19 @@ export function shortestStreetRoute(dataset: GeoDataset, startId: string, endId:
   const known = new Set(dataset.nodes.map((node) => node.id));
   if (!known.has(startId) || !known.has(endId)) return [];
   const adjacency = new Map<string, StreetEdge[]>();
+  const addArc = (from: string, to: string, edge: StreetEdge) => {
+    const list = adjacency.get(from) ?? [];
+    list.push({ ...edge, from, to });
+    adjacency.set(from, list);
+  };
   for (const edge of dataset.edges) {
-    const list = adjacency.get(edge.from) ?? [];
-    list.push(edge);
-    adjacency.set(edge.from, list);
+    if (mode === 'walk') {
+      if (edgeCost(edge, 'walk') === Infinity) continue;
+      addArc(edge.from, edge.to, edge);
+      if (edge.walkReverse !== false) addArc(edge.to, edge.from, edge);
+    } else {
+      addArc(edge.from, edge.to, edge);
+    }
   }
   const distance = new Map<string, number>([[startId, 0]]);
   const previous = new Map<string, string>();
