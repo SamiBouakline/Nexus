@@ -267,10 +267,10 @@ export function compareFacilityInventory(
   const toleranceM = clamp(requestedToleranceM, 25, 1000);
   const inAreaReferences = references.filter((item) => insideBounds(dataset, item));
   const osmFacilities: ProjectedFacility[] = dataset.features.flatMap((feature) => {
-    if (feature.kind !== 'amenity' || isExplicitlyPrivate(feature)) return [];
+    if ((feature.kind !== 'amenity' && feature.kind !== 'green') || isExplicitlyPrivate(feature)) return [];
     const category = classifyServiceFeature(feature);
     const point = representativePoint(feature);
-    if (!category || !point || !insideBounds(dataset, point)) return [];
+    if (!category || (feature.kind === 'green' && category !== 'parks') || !point || !insideBounds(dataset, point)) return [];
     const projected = project(point, dataset.center);
     return [{ id: feature.id, category, ...projected, lat: point.lat, lon: point.lon }];
   });
