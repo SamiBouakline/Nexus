@@ -1,3 +1,4 @@
+import { representativePoint } from './openstreetmap';
 import type { GeoDataset, GeoFeature, StreetNode } from './openstreetmap';
 
 export type ServiceCategory = 'education' | 'healthcare' | 'groceries' | 'parks' | 'transit' | 'community';
@@ -285,17 +286,6 @@ function shortestDistancesToFacilities(
   return distances;
 }
 
-function featurePoint(feature: GeoFeature): { lat: number; lon: number } | null {
-  if (!feature.coordinates.length) return null;
-  let lon = 0;
-  let lat = 0;
-  for (const [pointLon, pointLat] of feature.coordinates) {
-    lon += pointLon;
-    lat += pointLat;
-  }
-  return { lat: lat / feature.coordinates.length, lon: lon / feature.coordinates.length };
-}
-
 function median(values: number[]): number | null {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -342,7 +332,7 @@ export function analyzeAccessibility(dataset: GeoDataset, options: Accessibility
     const category = classifyServiceFeature(feature);
     if (!category) continue;
     facilityCounts[category] += 1;
-    const point = featurePoint(feature);
+    const point = representativePoint(feature);
     if (!point) continue;
     const snapped = index.nearest(point.lat, point.lon, maxSnapDistanceM);
     if (!snapped) continue;
