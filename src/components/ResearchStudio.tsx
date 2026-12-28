@@ -174,7 +174,7 @@ function CityMap({
       return <g key={feature.id} transform={`translate(${points.x(lon)} ${points.y(lat)})`}
         role="button" tabIndex={0} aria-label={(feature.name || feature.tags.amenity || feature.tags.shop || 'Unnamed place') + ', ' + style.label}
         onClick={(event) => { event.stopPropagation(); onSelectAmenity(feature); }}
-        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); setSelectedAmenity(feature); } }}
+        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onSelectAmenity(feature); } }}
         style={{ cursor: 'pointer' }}>
         <circle r={selected ? 9 : 6.2} fill="#101a16" stroke={style.color} strokeWidth={selected ? 2.6 : 1.5} />
         <text y="2.7" textAnchor="middle" fontSize="7.5" fontWeight="800" fill={style.color} pointerEvents="none">{style.glyph}</text>
