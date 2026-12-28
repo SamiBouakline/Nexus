@@ -12,6 +12,7 @@ import { AMENITY_CATEGORIES, AMENITY_STYLE, auditMapDataQuality, classifyAmenity
 import type { AmenityCategory } from '../geography/amenity-taxonomy';
 import type { AccessibilityAnalysis, ServiceCategory } from '../geography/accessibility';
 import { deleteProject, listProjects, saveProject } from '../workspace/projects';
+import { createWorkspacePackage, readWorkspacePackage } from '../workspace/package';
 import type { WorkspaceProject } from '../workspace/projects';
 import { NetworkResearchLab } from './NetworkResearchLab';
 import { ValidationLaboratory } from './ValidationLaboratory';
@@ -422,6 +423,52 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     } catch (error) { setStorageError(error instanceof Error ? error.message : 'Could not delete this project.'); }
   };
 
+  const exportWorkspace = async () => {
+    try {
+      const name = projectName.trim() || 'NEXUS research';
+      const project: WorkspaceProject = {
+        id: 'export-' + (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now()),
+        name,
+        updatedAt: new Date().toISOString(),
+        state,
+        dataset,
+        experiments: experimentResults,
+      };
+      const content = await createWorkspacePackage(project);
+      downloadFile(name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.nexus.json', content, 'application/json');
+      setNotice('Portable workspace package exported with a SHA-256 integrity checksum.');
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : 'Could not export this workspace.');
+    }
+  };
+
+  const importWorkspace = async (file?: File) => {
+    if (!file) return;
+    setStorageError('');
+    try {
+      const project = await readWorkspacePackage(await file.text());
+      const importedName = project.name.endsWith('(imported)') ? project.name : project.name + ' (imported)';
+      const imported: WorkspaceProject = {
+        ...project,
+        id: 'import-' + (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now()),
+        name: importedName,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveProject(imported);
+      const items = await listProjects();
+      setProjects(items);
+      setSelectedProject(imported.id);
+      setProjectName(imported.name);
+      onRestoreState(imported.state);
+      setDataset(imported.dataset);
+      setExperimentResults(imported.experiments);
+      setOrigin(null); setDestination(null); setSelectedAmenity(null); setMapZoom(1); setMapFocus(null);
+      setNotice('Imported and restored "' + imported.name + '". The original saved workspace was not overwritten.');
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : 'Could not import this workspace package.');
+    }
+  };
+
   const runExperiments = () => {
     setExperimentState('running'); setExperimentError('');
     const worker = new Worker(new URL('../workers/experiment.worker.ts', import.meta.url), { type: 'module' });
@@ -696,10 +743,14 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
         <div className="research-panel-head"><span className="research-head-icon"><Save size={17} /></span><span><b>04 / Project workspace</b><small>LOCAL-FIRST PERSISTENCE · INDEXEDDB</small></span></div>
         <p className="research-description">Save the live simulation, imported city geometry and experiment output together as a named research project on this browser.</p>
         <label className="workspace-label">PROJECT NAME<input value={projectName} onChange={(event) => setProjectName(event.target.value)} maxLength={70} placeholder="Name this workspace" /></label>
-        <button className="research-primary-action" onClick={() => void saveCurrentProject()}><BookmarkPlus size={14} /> Save current workspace</button>
+        <div className="workspace-package-actions">
+          <button className="research-primary-action" onClick={() => void saveCurrentProject()}><BookmarkPlus size={14} /> Save current workspace</button>
+          <button className="workspace-secondary-action" onClick={() => void exportWorkspace()}><CloudDownload size={14} /> Export research package</button>
+          <label className="workspace-secondary-action workspace-import-action"><Database size={14} /> Import package<input type="file" accept=".json,application/json" onChange={(event) => { void importWorkspace(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
+        </div>
         <div className="saved-project-row"><label>SAVED WORKSPACES<select value={selectedProject} onChange={(event) => setSelectedProject(event.target.value)}><option value="">Choose a saved project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name} · {new Date(project.updatedAt).toLocaleDateString()}</option>)}</select></label><button onClick={loadProject} disabled={!selectedProject}>Restore</button><button className="delete-project-button" onClick={() => void removeProject()} disabled={!selectedProject} aria-label="Delete selected project"><Trash2 size={14} /></button></div>
         {storageError && <p className="research-error">{storageError}</p>}
-        <p className="workspace-footnote"><Users size={13} /> Stored locally in this browser profile. Cloud sync, shared accounts and multi-user collaboration are not configured yet.</p>
+        <p className="workspace-footnote"><Users size={13} /> Local IndexedDB remains the working store. Export/import packages let you move a complete project between devices. Multi-user cloud sync requires a provisioned private storage/auth service and is not active yet.</p>
       </section>
     </div>
     <ValidationLaboratory dataset={dataset} accessibility={accessibilityAnalysis} />
