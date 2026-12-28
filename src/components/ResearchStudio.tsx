@@ -463,6 +463,29 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     downloadFile('nexus-' + dataset.place.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.geojson', JSON.stringify(collection, null, 2), 'application/geo+json');
   };
 
+  const exportAccessibilityJson = () => {
+    if (!accessibilityAnalysis) return;
+    const slug = accessibilityAnalysis.place.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    downloadFile('nexus-accessibility-' + slug + '.json', JSON.stringify(accessibilityAnalysis, null, 2), 'application/json');
+  };
+
+  const exportAccessibilityCsv = () => {
+    if (!accessibilityAnalysis) return;
+    const csvCell = (value: string | number) => '"' + String(value).replace(/"/g, '""') + '"';
+    const columns = ['sample_id', 'latitude', 'longitude', 'network_node_id', 'origin_snap_distance_m', 'service_category', 'network_distance_to_nearest_mapped_facility_m', 'estimated_walk_minutes'];
+    const rows = accessibilityAnalysis.samples.flatMap((sample) => ACCESSIBILITY_CATEGORIES.map((category) => {
+      const distance = sample.distancesM[category.id];
+      const minutes = distance === null ? '' : (distance / 1000 / accessibilityAnalysis.walkingSpeedKph * 60).toFixed(2);
+      return [
+        sample.id, sample.lat.toFixed(6), sample.lon.toFixed(6), sample.nodeId ?? '',
+        sample.snapDistanceM === null ? '' : sample.snapDistanceM.toFixed(1), category.id,
+        distance === null ? '' : distance.toFixed(1), minutes,
+      ].map(csvCell).join(',');
+    }));
+    const slug = accessibilityAnalysis.place.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    downloadFile('nexus-accessibility-' + slug + '.csv', [columns.map(csvCell).join(','), ...rows].join('\\n'), 'text/csv;charset=utf-8');
+  };
+
   const exportCsv = () => {
     if (!experimentResults) return;
     const columns = ['scenario', 'replicates', 'traffic_mean', 'traffic_sd', 'commute_mean', 'commute_sd', 'air_quality_mean', 'air_quality_sd', 'livability_mean', 'livability_sd', 'economic_activity_mean', 'economic_activity_sd'];
@@ -482,7 +505,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     </div>
     <div className="research-grid">
       <section className="panel research-panel geo-panel">
-        <div className="research-panel-head"><span className="research-head-icon"><MapPinned size={17} /></span><span><b>01 / Geographic ingestion</b><small>OPENSTREETMAP · LIVE PUBLIC DATA</small></span><span className="research-source-tag">OSM</span></div>
+        <div className="research-panel-head"><span className="research-head-icon"><MapPinned size={17} /></span><span><b>01 / Geographic ingestion</b><small>OPENSTREETMAP · ON-DEMAND EXTRACT</small></span><span className="research-source-tag">OSM</span></div>
         <div className="geo-search-row"><label className="sr-only" htmlFor="nexus-place">City or neighbourhood</label><input id="nexus-place" value={placeQuery} onChange={(event) => setPlaceQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void loadMap(); }} placeholder="City or neighbourhood" /><button onClick={() => void loadMap()} disabled={loadingMap || placeQuery.trim().length < 2}>{loadingMap ? 'Importing…' : 'Load map'}</button></div>
         {loadingMap && <div className="map-import-progress" role="status" aria-live="polite"><span className="map-import-pulse" /><div><b>GEOGRAPHIC IMPORT</b><small>{mapProgress || 'Connecting to the data gateway…'}</small></div></div>}
         {mapError && <div className="map-import-error" role="alert"><p>{mapError}</p><button onClick={() => void loadMap()} disabled={loadingMap}>Retry import</button></div>}
@@ -567,12 +590,13 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
                 {accessibilityAnalysis.legacyPedestrianAccessFallback && <p className="accessibility-caveat">This saved extract predates pedestrian-access flags. Older links are treated as two-way pedestrian links unless they are motorways; re-import the area for current access-tag screening.</p>}
               </>;
             })()}
-            <p className="accessibility-method-note">Method: Dijkstra distances on the imported OSM street/footway graph; amenity and grid-cell snap offsets are included. Coverage is based on a regular locally projected grid, not residents or population. OSM may omit entrances, sidewalks, crossings, gates, barriers, service hours and capacity; these outputs are exploratory accessibility indicators, not a complete pedestrian audit.</p>
+            <p className="accessibility-method-note">Method: Dijkstra distances on the imported OSM street/footway graph; facility and grid-cell snap offsets are included. Coverage is the share of all regular locally projected grid cells within each threshold, not the share of residents or population. Median walk time is calculated only across cells with a connected walking route. OSM may omit entrances, sidewalks, crossings, gates, barriers, service hours and capacity; these are exploratory indicators, not a complete pedestrian audit.</p>
           </section>
           <div className="geo-stats">
             <span><b>{dataset.stats.roads.toLocaleString()}</b><small>ROAD WAYS</small></span><span><b>{dataset.stats.buildings.toLocaleString()}</b><small>BUILDINGS</small></span>
             <span><b>{dataset.stats.greenSpaces.toLocaleString()}</b><small>GREEN AREAS</small></span><span><b>{dataset.stats.amenities.toLocaleString()}</b><small>AMENITIES</small></span>
           </div>
+          <p className="geo-snapshot-note">NEXUS IMPORTED THIS OSM EXTRACT {new Date(dataset.loadedAt).toLocaleString()} · THIS IS THE IMPORT TIME, NOT THE SOURCE EDIT TIMESTAMP; UPSTREAM RESPONSES MAY BE CACHED.</p>
           <div className="route-controls"><label>ROUTE WEIGHTING<select value={routeMode} onChange={(event) => setRouteMode(event.target.value as RouteMode)}><option value="balanced">Balanced shortest path</option><option value="walk">Walking-oriented</option><option value="drive">Driving-oriented</option></select></label><button className="subtle-action" onClick={() => { setOrigin(null); setDestination(null); }}><X size={12} /> Clear route</button></div>
           <div className="route-status"><Route size={14} /><span>{!origin ? 'Select a start point on the map.' : !destination ? 'Start selected. Select a second point.' : route.length ? route.length + ' network nodes · ' + (routeDistance / 1000).toFixed(2) + ' km model route.' : 'No connected route found for this mode.'}</span></div>
           <div className="geo-actions"><button className="subtle-action" onClick={exportGeoJson}><CloudDownload size={13} /> Export GeoJSON</button><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></div>
