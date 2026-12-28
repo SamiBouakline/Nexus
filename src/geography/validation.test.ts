@@ -107,6 +107,24 @@ describe('facility inventory validation', () => {
     expect(result.osmFacilityCount).toBe(2);
   });
 
+  it('includes mapped park polygons as park inventory features', () => {
+    const parkDataset = {
+      ...dataset,
+      features: [{
+        id: 'way/park', kind: 'green' as const, name: 'Public park',
+        tags: { leisure: 'park' },
+        coordinates: [[-79.0002, 43] as [number, number], [-79.0001, 43], [-79.0001, 43.0001], [-79.0002, 43.0001], [-79.0002, 43]],
+      }],
+    };
+    const references = parseFacilityReferenceCsv(
+      'id,latitude,longitude,category\nP-1,43.00005,-79.00015,parks',
+    ).records;
+    const result = compareFacilityInventory(parkDataset, references, 50);
+    expect(result.osmFacilityCount).toBe(1);
+    expect(result.matched).toBe(1);
+    expect(result.categories.find((item) => item.category === 'parks')?.matched).toBe(1);
+  });
+
   it('does not let one OSM feature satisfy multiple reference records', () => {
     const oneFeatureDataset = { ...dataset, features: [dataset.features[0]] };
     const references = parseFacilityReferenceCsv(
