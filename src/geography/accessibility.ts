@@ -328,8 +328,12 @@ export function analyzeAccessibility(dataset: GeoDataset, options: Accessibility
   const maxSnapDistanceM = clamp(options.maxSnapDistanceM ?? 120, 40, 250);
   const index = new NodeSpatialIndex(dataset.nodes, dataset.center, 100);
   const { adjacency, legacyFallback } = buildReverseWalkingGraph(dataset);
-  const facilities = Object.fromEntries(CATEGORIES.map((category) => [category, []])) as Record<ServiceCategory, FacilitySource[]>;
-  const facilityCounts = Object.fromEntries(CATEGORIES.map((category) => [category, 0])) as Record<ServiceCategory, number>;
+  const facilities: Record<ServiceCategory, FacilitySource[]> = {
+    education: [], healthcare: [], groceries: [], parks: [], transit: [], community: [],
+  };
+  const facilityCounts: Record<ServiceCategory, number> = {
+    education: 0, healthcare: 0, groceries: 0, parks: 0, transit: 0, community: 0,
+  };
 
   for (const feature of dataset.features) {
     if (!isPubliclyAccessible(feature)) continue;
