@@ -53,11 +53,11 @@ The user interface displays traffic pressure, an estimated commute duration, air
 
 ## Multi-seed experiments
 
-The experiment runner evaluates each policy portfolio against multiple deterministic starting populations. It reports the arithmetic mean and sample standard deviation:
+The experiment runner evaluates each policy portfolio against multiple deterministic starting populations. It reports the arithmetic mean and sample standard deviation, sample count, min/max, and a two-sided Student-t 95% interval for each replicate-level mean:
 
 `s = sqrt( Σ(xᵢ - x̄)² / (n - 1) )`
 
-The reported spread describes sensitivity to the selected synthetic starting populations. It is not a confidence interval for the performance of a real city, and no causal inference should be drawn from it.
+The sample standard deviation describes spread across the selected synthetic starting populations. The t interval describes uncertainty in the mean across those replicates under this specific model design. Neither is a confidence interval for the performance of a real city, and no causal inference should be drawn from it. For policy comparisons, replicate-level scenario-minus-baseline differences are paired before their means and intervals are calculated.
 
 ## Known simplifications
 
@@ -116,3 +116,24 @@ Policy effects are allocated to different street contexts:
 The dashed candidate corridors on the map indicate street ways to which an active policy has non-trivial model influence. They are not construction plans, selected engineering projects, or proof of implementation. The baseline view holds the mapped geometry fixed and removes the additional policy response; the policy-path view applies the configured coefficients to those same street ways.
 
 These spatial layers are exploratory scenario indices. The source geometry is real OpenStreetMap data, but demand, policy-response coefficients and environmental effects are assumptions. No causal inference or real-world forecast should be drawn from them. A future calibrated version would need authoritative tree-canopy/land-cover data, building footprints with appropriate coverage, population and land-use denominators, transit routes, traffic observations, air/noise monitors and weather/hydrology inputs.
+
+
+## Reference-data ingestion and independent validation
+
+The Validation Laboratory accepts point reference inventories from CSV and geographic reference inventories from GeoJSON or zipped Shapefile archives. GeoJSON support includes Point, MultiPoint, Polygon and MultiPolygon. Files are expected in WGS84 longitude/latitude (EPSG:4326); declared unsupported coordinate systems, files above 50 MB, or inputs expanding beyond 10,000 reference records are rejected. Shapefile ZIP archives should include the .shp, .shx, .dbf and .prj components. Unrecognized category fields use the selected fallback category and generate a visible warning; users should inspect source attributes and the fallback count before interpreting results.
+
+Facility comparison is category-aware and one-to-one. Candidate matches must fall within the selected distance threshold. The matching routine maximizes the number of valid pairs, then prefers shorter candidate distances during augmentation. A reference polygon is matched to an OSM representative point when that point lies inside the polygon (distance zero) or within the selected distance from any polygon ring. This is a point-to-polygon containment/boundary-distance test, not a full polygon-overlap, intersection-over-union, or cadastral boundary accuracy analysis. False positives and false negatives mean unmatched records only; they are not proof of data errors.
+
+The Toronto adapter queries the City's Parks and Recreation Facilities service and clips the request to the current NEXUS study-area envelope. It is available only where the study extent intersects Toronto. The separate Toronto parks polygon dataset may be downloaded from the official Open Data catalogue as a Shapefile and uploaded as a ZIP. Both are independent reference layers; neither is silently merged into the OpenStreetMap map. The official facilities source has its own feature definitions, coverage, edit date and licence, which must accompany exported validation reports.
+
+Walking-time validation compares independently observed point records with NEXUS accessibility grid samples. Grid samples may be reused by more than one observation, so this is not a one-to-one trip-path validation. Use measurements whose origin/destination, service category, time period, mode and access definition are comparable to the model output. MAE, RMSE, signed bias and correlation describe agreement with the supplied observations, not external validity beyond that dataset.
+
+## Network experiment demand sampling
+
+The OSM-grounded network experiment offers two demand-sampling designs. The uniform baseline selects origins and destinations equally from routable street nodes. The default built-form activity proxy weights origins using the number of OSM building and amenity features within 250 m, and gives destination nodes a stronger weight for nearby mapped amenities plus a smaller building-context term. Weights are bounded so locations with sparse mapped coverage remain sampleable. Sampling weights are precomputed once per run and reused across replicates.
+
+The built-form proxy does not estimate population, jobs, household composition, land-use entitlement, parcel occupancy, trip purpose distribution, attraction rates or observed OD demand. OSM feature coverage varies across neighbourhoods and cities. The proxy is an exploratory alternative to uniform node sampling, not a calibrated demand model. Reports store the chosen sampling mode, feature count, seed, settings and geographic fingerprint. The fingerprint includes routing nodes, edges, mapped feature types, tags and geometry, allowing a report to be tied to the particular imported extract used.
+
+## Workspace portability
+
+A .nexus.json research package stores the project name, simulation state, imported geographic extract, and most recent experiment results in a versioned JSON envelope. A SHA-256 digest is checked before import to detect accidental or malicious modifications to the package contents. Import creates a new local workspace rather than overwriting an existing project. Packages can be transferred between browsers manually. They are not encrypted, and they are not cloud-hosted or access-controlled: do not include confidential or personal data in packages shared publicly.
