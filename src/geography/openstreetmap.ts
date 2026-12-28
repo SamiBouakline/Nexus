@@ -111,6 +111,9 @@ export function normalizeOverpass(place: string, center: { lat: number; lon: num
       tags,
       coordinates,
     });
+    if (features.length > MAX_FEATURES) {
+      throw new Error('This extract exceeds NEXUS feature limits. Search for a smaller neighbourhood.');
+    }
     if (kind !== 'road' || coordinates.length < 2) continue;
 
     const roadNodes = coordinates.map(([lon, lat]) => {
@@ -167,13 +170,23 @@ async function fetchJson<T>(url: string, timeoutMs: number): Promise<{ response:
       signal: controller.signal,
       cache: 'force-cache',
     });
-    const payload = await response.json() as T & { error?: string };
+    let payload: T & { error?: string };
+    try {
+      payload = await response.json() as T & { error?: string };
+    } catch {
+      throw new Error('The map gateway returned an unreadable response (HTTP ' + response.status + ').');
+    }
     if (!response.ok) {
       throw new Error(payload && typeof payload.error === 'string'
         ? payload.error
         : 'Map service returned HTTP ' + response.status + '.');
     }
     return { response, data: payload as T };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('The map request timed out. Try again or choose a smaller neighbourhood.');
+    }
+    throw error;
   } finally {
     globalThis.clearTimeout(timer);
   }
