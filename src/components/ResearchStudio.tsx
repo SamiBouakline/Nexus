@@ -7,6 +7,7 @@ import { fetchCityDataset, nearestStreetNode, shortestStreetRoute } from '../geo
 import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
 import { deleteProject, listProjects, saveProject } from '../workspace/projects';
 import type { WorkspaceProject } from '../workspace/projects';
+import { NetworkResearchLab } from './NetworkResearchLab';
 
 interface Props { state: CityState; onRestoreState: (state: CityState) => void; }
 
@@ -245,6 +246,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
         <p className="workspace-footnote"><Users size={13} /> Stored locally in this browser profile. Cloud sync, shared accounts and multi-user collaboration are not configured yet.</p>
       </section>
     </div>
+    <NetworkResearchLab dataset={dataset} />
     <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
   </section>;
 }
