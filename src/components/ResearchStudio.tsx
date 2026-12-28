@@ -7,6 +7,8 @@ import { buildSpatialEnvironment } from '../geography/spatial-environment';
 import type { SpatialEnvironmentView, SpatialLayerId } from '../geography/spatial-environment';
 import { fetchCityDataset, nearestStreetNode, shortestStreetRoute } from '../geography/openstreetmap';
 import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
+import { ACCESSIBILITY_CATEGORIES } from '../geography/accessibility';
+import type { AccessibilityAnalysis, ServiceCategory } from '../geography/accessibility';
 import { deleteProject, listProjects, saveProject } from '../workspace/projects';
 import type { WorkspaceProject } from '../workspace/projects';
 import { NetworkResearchLab } from './NetworkResearchLab';
@@ -38,21 +40,22 @@ const AMENITY_STYLE: Record<AmenityCategory, { label: string; color: string; gly
   other: { label: 'Other', color: '#c5c9bd', glyph: '·' },
 };
 function amenityCategory(tags: Record<string, string>): AmenityCategory {
-  const values = [tags.amenity, tags.shop, tags.leisure, tags.tourism, tags.healthcare, tags.office, tags.public_transport].filter(Boolean).join(' ').toLowerCase();
-  if (/school|university|college|kindergarten|library|training/.test(values)) return 'education';
-  if (/hospital|clinic|doctors|dentist|pharmacy|healthcare|veterinary/.test(values)) return 'health';
+  const values = [tags.amenity, tags.shop, tags.leisure, tags.tourism, tags.healthcare, tags.office, tags.public_transport, tags.railway, tags.highway].filter(Boolean).join(' ').toLowerCase();
+  if (/school|university|college|kindergarten|library|training|educational_institution/.test(values)) return 'education';
+  if (/hospital|clinic|doctors|doctor|dentist|pharmacy|healthcare|veterinary|nursing_home/.test(values)) return 'health';
   if (/restaurant|cafe|fast_food|food_court|bar|pub|bakery|ice_cream|biergarten/.test(values)) return 'food';
-  if (/shop|supermarket|convenience|marketplace|department_store|mall|retail/.test(values)) return 'retail';
-  if (/bus_station|taxi|fuel|charging_station|bicycle_rental|car_sharing|public_transport|parking/.test(values)) return 'mobility';
+  if (/shop|supermarket|convenience|marketplace|department_store|mall|retail|grocery|greengrocer/.test(values)) return 'retail';
+  if (/bus_station|bus_stop|taxi|fuel|charging_station|bicycle_rental|car_sharing|public_transport|parking|railway|platform|station|tram_stop/.test(values)) return 'mobility';
   if (/park|playground|sports|pitch|stadium|fitness|swimming_pool|garden|recreation|sports_centre/.test(values)) return 'recreation';
   if (/community_centre|community|social_facility|place_of_worship|townhall|post_office|arts_centre|theatre|cinema|fire_station|police/.test(values)) return 'community';
   return 'other';
 }
 
-type MapLayer = 'streets' | SpatialLayerId;
+type MapLayer = 'streets' | 'accessibility' | SpatialLayerId;
 
 const SPATIAL_LAYER_OPTIONS: { id: MapLayer; label: string; description: string; favorable: boolean }[] = [
   { id: 'streets', label: 'STREETS', description: 'Mapped urban fabric', favorable: true },
+  { id: 'accessibility', label: 'ACCESS', description: 'Network walking access to mapped services', favorable: true },
   { id: 'heat', label: 'HEAT', description: 'Relative heat-exposure index', favorable: false },
   { id: 'noise', label: 'NOISE', description: 'Relative street-noise index', favorable: false },
   { id: 'walkability', label: 'WALK', description: 'Street-level walkability index', favorable: true },
@@ -70,6 +73,7 @@ function spatialColor(score: number, favorable: boolean) {
 
 function CityMap({
   dataset, state, onRouteChange, route, layer, view, amenityFilters, selectedAmenity, onSelectAmenity,
+  zoom, focus, onZoomIn, accessibility, accessibilityCategory,
 }: {
   dataset: GeoDataset;
   state: CityState;
@@ -80,13 +84,19 @@ function CityMap({
   amenityFilters: AmenityCategory[];
   selectedAmenity: GeoDataset['features'][number] | null;
   onSelectAmenity: (feature: GeoDataset['features'][number]) => void;
+  zoom: number;
+  focus: { lat: number; lon: number };
+  onZoomIn: (lat: number, lon: number) => void;
+  accessibility: AccessibilityAnalysis | null;
+  accessibilityCategory: ServiceCategory;
 }) {
-  const points = useMemo(() => {
+  const project = useMemo(() => {
     const bounds = dataset.bounds;
-    const x = (lon: number) => 28 + ((lon - bounds.west) / (bounds.east - bounds.west)) * 744;
-    const y = (lat: number) => 472 - ((lat - bounds.south) / (bounds.north - bounds.south)) * 444;
-    return { x, y };
-  }, [dataset]);
+    return {
+      x: (lon: number) => 400 + ((lon - focus.lon) / (bounds.east - bounds.west)) * 744 * zoom,
+      y: (lat: number) => 250 - ((lat - focus.lat) / (bounds.north - bounds.south)) * 444 * zoom,
+    };
+  }, [dataset.bounds, focus, zoom]);
   const nodeMap = useMemo(() => new Map(dataset.nodes.map((node) => [node.id, node])), [dataset]);
   const spatial = useMemo(
     () => buildSpatialEnvironment(dataset, state),
@@ -97,16 +107,60 @@ function CityMap({
   const polygons = dataset.features.filter((feature) =>
     (feature.kind === 'green' || feature.kind === 'building') && feature.coordinates.length > 2,
   ).slice(0, 700);
-  const amenities = dataset.features.filter((feature) => feature.kind === 'amenity').slice(0, 900);
   const layerMeta = SPATIAL_LAYER_OPTIONS.find((option) => option.id === layer);
+  const amenities = useMemo(() => {
+    const cellSize = zoom < 1.45 ? 27 : zoom < 2.35 ? 21 : 16;
+    const buckets = new Map<string, {
+      features: GeoDataset['features'];
+      x: number;
+      y: number;
+      lat: number;
+      lon: number;
+      counts: Partial<Record<AmenityCategory, number>>;
+    }>();
+    for (const feature of dataset.features) {
+      if (feature.kind !== 'amenity' || !amenityFilters.includes(amenityCategory(feature.tags))) continue;
+      const [lon, lat] = feature.coordinates[0] ?? [];
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+      const x = project.x(lon);
+      const y = project.y(lat);
+      if (x < -cellSize || x > 800 + cellSize || y < -cellSize || y > 500 + cellSize) continue;
+      const key = Math.floor(x / cellSize) + ':' + Math.floor(y / cellSize);
+      const bucket = buckets.get(key) ?? {
+        features: [], x: 0, y: 0, lat: 0, lon: 0, counts: {},
+      };
+      bucket.features.push(feature);
+      bucket.x += x; bucket.y += y; bucket.lat += lat; bucket.lon += lon;
+      const category = amenityCategory(feature.tags);
+      bucket.counts[category] = (bucket.counts[category] ?? 0) + 1;
+      buckets.set(key, bucket);
+    }
+    return [...buckets.values()].map((bucket) => ({
+      ...bucket,
+      x: bucket.x / bucket.features.length,
+      y: bucket.y / bucket.features.length,
+      lat: bucket.lat / bucket.features.length,
+      lon: bucket.lon / bucket.features.length,
+      dominant: (Object.entries(bucket.counts).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))[0]?.[0] ?? 'other') as AmenityCategory,
+      distribution: Object.entries(bucket.counts).filter((entry): entry is [AmenityCategory, number] => typeof entry[1] === 'number'),
+    }));
+  }, [dataset, amenityFilters, project, zoom]);
   const selectPoint = (event: MouseEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    const px = (event.clientX - rect.left) / rect.width;
-    const py = (event.clientY - rect.top) / rect.height;
+    const px = ((event.clientX - rect.left) / rect.width) * 800;
+    const py = ((event.clientY - rect.top) / rect.height) * 500;
     onRouteChange(
-      dataset.bounds.north - py * (dataset.bounds.north - dataset.bounds.south),
-      dataset.bounds.west + px * (dataset.bounds.east - dataset.bounds.west),
+      focus.lat - ((py - 250) / (444 * zoom)) * (dataset.bounds.north - dataset.bounds.south),
+      focus.lon + ((px - 400) / (744 * zoom)) * (dataset.bounds.east - dataset.bounds.west),
     );
+  };
+  const accessColor = (distanceM: number | null) => {
+    if (distanceM === null) return '#758278';
+    const minutes = distanceM / 1000 / (accessibility?.walkingSpeedKph ?? 4.8) * 60;
+    if (minutes <= 5) return '#82c6a1';
+    if (minutes <= 10) return '#e2c477';
+    if (minutes <= 15) return '#dd9870';
+    return '#ba705f';
   };
 
   return <svg
@@ -120,91 +174,129 @@ function CityMap({
       <pattern id="osm-grid" width="38" height="38" patternUnits="userSpaceOnUse">
         <path d="M 38 0 L 0 0 0 38" fill="none" stroke="rgba(198,217,189,.045)" strokeWidth="1" />
       </pattern>
+      <clipPath id="osm-viewport"><rect width="800" height="500" /></clipPath>
     </defs>
     <rect width="800" height="500" fill="#101a16" />
     <rect width="800" height="500" fill="url(#osm-grid)" />
-    {polygons.map((feature) => <polygon
-      key={feature.id}
-      points={feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ')}
-      fill={feature.kind === 'green' ? 'rgba(125,178,113,.30)' : 'rgba(152,169,153,.13)'}
-      stroke={feature.kind === 'green' ? 'rgba(177,219,134,.55)' : 'rgba(200,216,200,.18)'}
-      strokeWidth=".8"
-    />)}
-    {roadFeatures.map((feature) => {
-      const highway = feature.tags.highway ?? '';
-      const major = ['motorway', 'trunk', 'primary', 'secondary'].includes(highway);
-      const reading = spatial.get(feature.id);
-      const score = layer === 'streets' || !reading
-        ? null
-        : reading[view][layer];
-      const stroke = score === null
-        ? (major ? '#d6d2ad' : '#85978b')
-        : spatialColor(score, layerMeta?.favorable ?? true);
-      const targeted = view === 'scenario' && state.interventions.length > 0 &&
-        (reading?.interventionStrength ?? 0) >= 0.4;
-      const coordinates = feature.coordinates.map(([lon, lat]) => points.x(lon) + ',' + points.y(lat)).join(' ');
-      return <g key={feature.id}>
-        <polyline
-          points={coordinates}
-          fill="none"
-          stroke={stroke}
-          strokeOpacity={score === null ? (major ? '.82' : '.48') : '.95'}
-          strokeWidth={major ? 2.7 : 1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {targeted && <polyline
-          points={coordinates}
-          fill="none"
-          stroke="#f1d7a7"
-          strokeOpacity=".88"
-          strokeWidth={major ? 4.3 : 3}
-          strokeDasharray="4 5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          pointerEvents="none"
-        />}
-      </g>;
-    })}
-    {amenities.filter((feature) => amenityFilters.includes(amenityCategory(feature.tags))).map((feature) => {
-      const [lon, lat] = feature.coordinates[0];
-      const category = amenityCategory(feature.tags);
-      const style = AMENITY_STYLE[category];
-      const selected = selectedAmenity?.id === feature.id;
-      return <g key={feature.id} transform={`translate(${points.x(lon)} ${points.y(lat)})`}
-        role="button" tabIndex={0} aria-label={(feature.name || feature.tags.amenity || feature.tags.shop || 'Unnamed place') + ', ' + style.label}
-        onClick={(event) => { event.stopPropagation(); onSelectAmenity(feature); }}
-        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onSelectAmenity(feature); } }}
-        style={{ cursor: 'pointer' }}>
-        <circle r={selected ? 9 : 6.2} fill="#101a16" stroke={style.color} strokeWidth={selected ? 2.6 : 1.5} />
-        <text y="2.7" textAnchor="middle" fontSize="7.5" fontWeight="800" fill={style.color} pointerEvents="none">{style.glyph}</text>
-        <title>{feature.name || 'Unnamed place'} · {style.label} · {feature.tags.amenity || feature.tags.shop || feature.tags.leisure || 'mapped feature'}</title>
-      </g>;
-    })}
-    {selectedAmenity && (() => {
-      const [lon, lat] = selectedAmenity.coordinates[0];
-      const style = AMENITY_STYLE[amenityCategory(selectedAmenity.tags)];
-      const x = Math.min(640, Math.max(160, points.x(lon)));
-      const y = Math.max(58, points.y(lat) - 22);
-      return <g pointerEvents="none">
-        <rect x={x - 112} y={y - 37} width="224" height="31" rx="4" fill="#f1eadb" stroke={style.color} strokeWidth="1.5" />
-        <text x={x} y={y - 25} textAnchor="middle" fontSize="9" fontWeight="700" fill="#25352c">{(selectedAmenity.name || 'Unnamed place').slice(0, 34)}</text>
-        <text x={x} y={y - 13} textAnchor="middle" fontSize="7.5" fill="#58675c">{style.label.toUpperCase()} · {(selectedAmenity.tags.amenity || selectedAmenity.tags.shop || selectedAmenity.tags.leisure || 'OSM').replace(/_/g, ' ').toUpperCase()}</text>
-      </g>;
-    })()}
-    {routePoints.length > 1 && <polyline
-      points={routePoints.map((node) => points.x(node.lon) + ',' + points.y(node.lat)).join(' ')}
-      fill="none" stroke="#d5ef79" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".92"
-    />}
-    {routePoints.length > 1 && <>
-      <circle cx={points.x(routePoints[0].lon)} cy={points.y(routePoints[0].lat)} r="7" fill="#85d5b6" stroke="#101a16" strokeWidth="3" />
-      <circle cx={points.x(routePoints[routePoints.length - 1].lon)} cy={points.y(routePoints[routePoints.length - 1].lat)} r="7" fill="#ff9b73" stroke="#101a16" strokeWidth="3" />
-    </>}
+    <g clipPath="url(#osm-viewport)">
+      {polygons.map((feature) => <polygon
+        key={feature.id}
+        points={feature.coordinates.map(([lon, lat]) => project.x(lon) + ',' + project.y(lat)).join(' ')}
+        fill={feature.kind === 'green' ? 'rgba(125,178,113,.30)' : 'rgba(152,169,153,.13)'}
+        stroke={feature.kind === 'green' ? 'rgba(177,219,134,.55)' : 'rgba(200,216,200,.18)'}
+        strokeWidth=".8"
+      />)}
+      {roadFeatures.map((feature) => {
+        const highway = feature.tags.highway ?? '';
+        const major = ['motorway', 'trunk', 'primary', 'secondary'].includes(highway);
+        const reading = spatial.get(feature.id);
+        const score = layer === 'streets' || layer === 'accessibility' || !reading
+          ? null
+          : reading[view][layer];
+        const stroke = score === null
+          ? (major ? '#d6d2ad' : '#85978b')
+          : spatialColor(score, layerMeta?.favorable ?? true);
+        const targeted = layer !== 'accessibility' && view === 'scenario' && state.interventions.length > 0 &&
+          (reading?.interventionStrength ?? 0) >= 0.4;
+        const coordinates = feature.coordinates.map(([lon, lat]) => project.x(lon) + ',' + project.y(lat)).join(' ');
+        return <g key={feature.id}>
+          <polyline
+            points={coordinates}
+            fill="none"
+            stroke={stroke}
+            strokeOpacity={score === null ? (major ? '.82' : '.48') : '.95'}
+            strokeWidth={major ? 2.7 : 1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {targeted && <polyline
+            points={coordinates}
+            fill="none"
+            stroke="#f1d7a7"
+            strokeOpacity=".88"
+            strokeWidth={major ? 4.3 : 3}
+            strokeDasharray="4 5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            pointerEvents="none"
+          />}
+        </g>;
+      })}
+      {layer === 'accessibility' && accessibility?.samples.map((sample) => {
+        const distance = sample.distancesM[accessibilityCategory];
+        const minutes = distance === null ? null : distance / 1000 / accessibility.walkingSpeedKph * 60;
+        const x = project.x(sample.lon);
+        const y = project.y(sample.lat);
+        if (x < -15 || x > 815 || y < -15 || y > 515) return null;
+        return <g key={sample.id} pointerEvents="none">
+          <rect x={x - 8} y={y - 8} width="16" height="16" rx="2" fill={accessColor(distance)} fillOpacity=".72" stroke="#101a16" strokeOpacity=".48" strokeWidth=".7" />
+          <title>{minutes === null ? 'No connected mapped walking route to a mapped facility' : minutes.toFixed(1) + ' min estimated walking distance to nearest ' + accessibilityCategory}</title>
+        </g>;
+      })}
+      {amenities.map((cluster, index) => {
+        const [dominantStyle] = [AMENITY_STYLE[cluster.dominant]];
+        if (cluster.features.length > 1) {
+          let offset = -12;
+          const total = cluster.features.length;
+          const segments = cluster.distribution.map(([category, count]) => {
+            const width = 24 * count / total;
+            const segment = { category, x: cluster.x + offset, width };
+            offset += width;
+            return segment;
+          });
+          return <g key={'cluster-' + index} transform={'translate(' + cluster.x + ' ' + cluster.y + ')'}
+            role="button" tabIndex={0} aria-label={total + ' clustered mapped places. Zoom to inspect.'}
+            onClick={(event) => { event.stopPropagation(); onZoomIn(cluster.lat, cluster.lon); }}
+            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onZoomIn(cluster.lat, cluster.lon); } }}
+            style={{ cursor: 'zoom-in' }}>
+            <circle r="13" fill="#15231b" stroke={dominantStyle.color} strokeWidth="2" />
+            <text y="3.5" textAnchor="middle" fontSize="10" fontWeight="800" fill="#f4f0e6" pointerEvents="none">{total > 99 ? '99+' : total}</text>
+            {segments.map((segment) => <rect key={segment.category} x={segment.x - cluster.x} y="15" width={Math.max(1, segment.width)} height="3" fill={AMENITY_STYLE[segment.category].color} pointerEvents="none" />)}
+            <title>{total} mapped places · {cluster.distribution.map(([category, count]) => AMENITY_STYLE[category].label + ': ' + count).join(' · ')}. Select to zoom in.</title>
+          </g>;
+        }
+        const feature = cluster.features[0];
+        const category = amenityCategory(feature.tags);
+        const style = AMENITY_STYLE[category];
+        const selected = selectedAmenity?.id === feature.id;
+        return <g key={feature.id} transform={'translate(' + cluster.x + ' ' + cluster.y + ')'}
+          role="button" tabIndex={0} aria-label={(feature.name || feature.tags.amenity || feature.tags.shop || 'Unnamed place') + ', ' + style.label}
+          onClick={(event) => { event.stopPropagation(); onSelectAmenity(feature); }}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onSelectAmenity(feature); } }}
+          style={{ cursor: 'pointer' }}>
+          <circle r={selected ? 9 : 6.2} fill="#101a16" stroke={style.color} strokeWidth={selected ? 2.6 : 1.5} />
+          <text y="2.7" textAnchor="middle" fontSize="7.5" fontWeight="800" fill={style.color} pointerEvents="none">{style.glyph}</text>
+          <title>{feature.name || 'Unnamed place'} · {style.label} · {feature.tags.amenity || feature.tags.shop || feature.tags.healthcare || feature.tags.public_transport || feature.tags.leisure || 'mapped feature'}</title>
+        </g>;
+      })}
+      {selectedAmenity && (() => {
+        const [lon, lat] = selectedAmenity.coordinates[0];
+        const style = AMENITY_STYLE[amenityCategory(selectedAmenity.tags)];
+        const sx = project.x(lon);
+        const sy = project.y(lat);
+        if (sx < -20 || sx > 820 || sy < -20 || sy > 520) return null;
+        const x = Math.min(680, Math.max(120, sx));
+        const y = Math.min(475, Math.max(60, sy - 22));
+        return <g pointerEvents="none">
+          <rect x={x - 112} y={y - 37} width="224" height="31" rx="4" fill="#f1eadb" stroke={style.color} strokeWidth="1.5" />
+          <text x={x} y={y - 25} textAnchor="middle" fontSize="9" fontWeight="700" fill="#25352c">{(selectedAmenity.name || 'Unnamed place').slice(0, 34)}</text>
+          <text x={x} y={y - 13} textAnchor="middle" fontSize="7.5" fill="#58675c">{style.label.toUpperCase()} · {(selectedAmenity.tags.amenity || selectedAmenity.tags.shop || selectedAmenity.tags.healthcare || selectedAmenity.tags.public_transport || selectedAmenity.tags.leisure || 'OSM').replace(/_/g, ' ').toUpperCase()}</text>
+        </g>;
+      })()}
+      {routePoints.length > 1 && <polyline
+        points={routePoints.map((node) => project.x(node.lon) + ',' + project.y(node.lat)).join(' ')}
+        fill="none" stroke="#d5ef79" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".92"
+      />}
+      {routePoints.length > 1 && <>
+        <circle cx={project.x(routePoints[0].lon)} cy={project.y(routePoints[0].lat)} r="7" fill="#85d5b6" stroke="#101a16" strokeWidth="3" />
+        <circle cx={project.x(routePoints[routePoints.length - 1].lon)} cy={project.y(routePoints[routePoints.length - 1].lat)} r="7" fill="#ff9b73" stroke="#101a16" strokeWidth="3" />
+      </>}
+    </g>
     <text x="18" y="24" fill="#a6b59f" fontSize="10" letterSpacing="1.5">
-      {layer === 'streets' ? 'OPENSTREETMAP · GEOMETRY VIEW' : 'SPATIAL SCENARIO · ' + layer.toUpperCase() + ' INDEX'}
+      {layer === 'accessibility' ? 'WALKING ACCESS · AREA-GRID ANALYSIS' : layer === 'streets' ? 'OPENSTREETMAP · GEOMETRY VIEW' : 'SPATIAL SCENARIO · ' + layer.toUpperCase() + ' INDEX'}
     </text>
     <text x="782" y="484" textAnchor="end" fill="#899a8c" fontSize="9">
-      CLICK TWICE TO SET ROUTE ENDPOINTS
+      {zoom.toFixed(1)}× · CLICK MAP TO SET ROUTE ENDPOINTS
     </text>
   </svg>;
 }
@@ -217,6 +309,12 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
   const [spatialView, setSpatialView] = useState<SpatialEnvironmentView>('scenario');
   const [amenityFilters, setAmenityFilters] = useState<AmenityCategory[]>(Object.keys(AMENITY_STYLE) as AmenityCategory[]);
   const [selectedAmenity, setSelectedAmenity] = useState<GeoDataset['features'][number] | null>(null);
+  const [mapZoom, setMapZoom] = useState(1);
+  const [mapFocus, setMapFocus] = useState<{ lat: number; lon: number } | null>(null);
+  const [accessibilityCategory, setAccessibilityCategory] = useState<ServiceCategory>('healthcare');
+  const [accessibilityAnalysis, setAccessibilityAnalysis] = useState<AccessibilityAnalysis | null>(null);
+  const [accessibilityBusy, setAccessibilityBusy] = useState(false);
+  const [accessibilityError, setAccessibilityError] = useState('');
   const [mapError, setMapError] = useState('');
   const [origin, setOrigin] = useState<string | null>(null);
   const [destination, setDestination] = useState<string | null>(null);
@@ -240,12 +338,44 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => {
+    if (!dataset) {
+      setAccessibilityAnalysis(null);
+      setAccessibilityBusy(false);
+      setAccessibilityError('');
+      return;
+    }
+    let alive = true;
+    const worker = new Worker(new URL('../workers/accessibility.worker.ts', import.meta.url), { type: 'module' });
+    setAccessibilityAnalysis(null);
+    setAccessibilityBusy(true);
+    setAccessibilityError('');
+    worker.onmessage = (event: MessageEvent<{ type: string; analysis?: AccessibilityAnalysis; message?: string }>) => {
+      if (!alive) return;
+      setAccessibilityBusy(false);
+      if (event.data.type === 'success' && event.data.analysis) setAccessibilityAnalysis(event.data.analysis);
+      else setAccessibilityError(event.data.message ?? 'The accessibility analysis did not return a result.');
+      worker.terminate();
+    };
+    worker.onerror = () => {
+      if (!alive) return;
+      setAccessibilityBusy(false);
+      setAccessibilityError('The accessibility worker stopped unexpectedly. Try importing a smaller area.');
+      worker.terminate();
+    };
+    worker.postMessage({ type: 'analyze-accessibility', dataset });
+    return () => { alive = false; worker.terminate(); };
+  }, [dataset]);
+
   const route = useMemo(() => dataset && origin && destination ? shortestStreetRoute(dataset, origin, destination, routeMode) : [], [dataset, origin, destination, routeMode]);
   const routeDistance = useMemo(() => {
     if (!dataset || route.length < 2) return 0;
     const edges = new Map<string, number>();
     dataset.edges.forEach((edge) => edges.set(edge.from + '>' + edge.to, edge.distanceM));
-    return route.slice(0, -1).reduce((sum, id, index) => sum + (edges.get(id + '>' + route[index + 1]) ?? 0), 0);
+    return route.slice(0, -1).reduce((sum, id, index) => {
+      const next = route[index + 1];
+      return sum + (edges.get(id + '>' + next) ?? (routeMode === 'walk' ? edges.get(next + '>' + id) : undefined) ?? 0);
+    }, 0);
   }, [dataset, route]);
   const environment = useMemo(() => dataset ? analyzeEnvironment(dataset, state) : null, [dataset, state.interventions, state.metrics.carShare]);
 
@@ -255,7 +385,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     try {
       const loaded = await fetchCityDataset(placeQuery, setMapProgress);
       setDataset(loaded);
-      setOrigin(null); setDestination(null);
+      setOrigin(null); setDestination(null); setSelectedAmenity(null); setMapZoom(1); setMapFocus(null);
       setNotice('Imported ' + loaded.stats.roads + ' road ways, ' +
         loaded.stats.networkNodes.toLocaleString() + ' network nodes and ' +
         loaded.stats.greenSpaces + ' green areas from OpenStreetMap.');
@@ -383,12 +513,62 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
             </div>
             <p>Choose a category to isolate places on the map. Select a marker to inspect its OpenStreetMap tags.</p>
           </div>
-          <div className="osm-map-wrap"><CityMap dataset={dataset} state={state} onRouteChange={chooseRoutePoint} route={route} layer={spatialLayer} view={spatialView} amenityFilters={amenityFilters} selectedAmenity={selectedAmenity} onSelectAmenity={setSelectedAmenity} /></div>
+          <div className="osm-map-wrap">
+            <div className="map-zoom-controls" role="toolbar" aria-label="Map zoom controls">
+              <button type="button" aria-label="Zoom in" onClick={() => { setMapFocus((current) => current ?? dataset.center); setMapZoom((current) => Math.min(4, Number((current + 0.5).toFixed(1)))); }} disabled={mapZoom >= 4}>+</button>
+              <button type="button" aria-label="Zoom out" onClick={() => { const next = Math.max(1, Number((mapZoom - 0.5).toFixed(1))); setMapZoom(next); if (next === 1) setMapFocus(null); }} disabled={mapZoom <= 1}>−</button>
+              <button type="button" aria-label="Reset map view" onClick={() => { setMapZoom(1); setMapFocus(null); }}>RESET</button>
+            </div>
+            <CityMap dataset={dataset} state={state} onRouteChange={chooseRoutePoint} route={route} layer={spatialLayer} view={spatialView} amenityFilters={amenityFilters} selectedAmenity={selectedAmenity} onSelectAmenity={setSelectedAmenity} zoom={mapZoom} focus={mapFocus ?? dataset.center} onZoomIn={(lat, lon) => { setMapFocus({ lat, lon }); setMapZoom((current) => Math.min(4, Number((current + 0.75).toFixed(2)))); }} accessibility={accessibilityAnalysis} accessibilityCategory={accessibilityCategory} />
+          </div>
           {spatialLayer !== 'streets' && <div className="spatial-map-legend">
-            <span><b>{SPATIAL_LAYER_OPTIONS.find((option) => option.id === spatialLayer)?.description}</b><small>{spatialView === 'baseline' ? 'NO-NEW-POLICY REFERENCE' : 'ACTIVE POLICY SCENARIO'} · RELATIVE INDEX, NOT A PHYSICAL UNIT</small></span>
-            <div className="spatial-legend-scale"><i /><span>LOW</span><span>MEDIUM</span><span>HIGH</span></div>
-            {spatialView === 'scenario' && state.interventions.length > 0 && <small className="spatial-target-note">DASHED STREETS = POLICY-RESPONSIVE CANDIDATE CORRIDORS</small>}
+            <span><b>{SPATIAL_LAYER_OPTIONS.find((option) => option.id === spatialLayer)?.description}</b><small>{spatialLayer === 'accessibility' ? 'ESTIMATED WALKING MINUTES · OSM PEDESTRIAN NETWORK' : spatialView === 'baseline' ? 'NO-NEW-POLICY REFERENCE' : 'ACTIVE POLICY SCENARIO'}{spatialLayer !== 'accessibility' && ' · RELATIVE INDEX, NOT A PHYSICAL UNIT'}</small></span>
+            {spatialLayer === 'accessibility' ? <div className="accessibility-map-key"><span><i className="access-5" />≤5 MIN</span><span><i className="access-10" />5–10</span><span><i className="access-15" />10–15</span><span><i className="access-over" />15+</span><span><i className="access-none" />NO ROUTE</span></div> : <div className="spatial-legend-scale"><i /><span>LOW</span><span>MEDIUM</span><span>HIGH</span></div>}
+            {spatialLayer !== 'accessibility' && spatialView === 'scenario' && state.interventions.length > 0 && <small className="spatial-target-note">DASHED STREETS = POLICY-RESPONSIVE CANDIDATE CORRIDORS</small>}
           </div>}
+          <section className="accessibility-lab" aria-labelledby="accessibility-title">
+            <div className="accessibility-heading">
+              <span><b id="accessibility-title">02 / SERVICE ACCESSIBILITY</b><small>NETWORK-BASED WALKING CATCHMENTS</small></span>
+              <span className={accessibilityBusy ? 'accessibility-status is-running' : accessibilityAnalysis ? 'accessibility-status' : 'accessibility-status is-idle'}>{accessibilityBusy ? 'ANALYSING' : accessibilityAnalysis ? 'READY' : 'STANDBY'}</span>
+            </div>
+            <p className="accessibility-intro">Measure walking distance along mapped streets and footways to nearby everyday services. Choose a service to inspect its spatial coverage.</p>
+            <div className="accessibility-category-list" role="group" aria-label="Service accessibility category">
+              {ACCESSIBILITY_CATEGORIES.map((category) => <button key={category.id} type="button" className={accessibilityCategory === category.id ? 'active' : ''} aria-pressed={accessibilityCategory === category.id}
+                onClick={() => { setAccessibilityCategory(category.id); setSpatialLayer('accessibility'); }}>
+                <i style={{ background: category.color }} /><span>{category.label}</span>
+              </button>)}
+            </div>
+            {accessibilityBusy && <div className="accessibility-computing" role="status"><span />Running multi-source walking-network searches across the area grid…</div>}
+            {accessibilityError && <p className="accessibility-error" role="alert">{accessibilityError}</p>}
+            {accessibilityAnalysis && (() => {
+              const summary = accessibilityAnalysis.summaries[accessibilityCategory];
+              const category = ACCESSIBILITY_CATEGORIES.find((item) => item.id === accessibilityCategory)!;
+              const formatCoverage = (value: number | null) => value === null ? '—' : value.toFixed(1) + '%';
+              return <>
+                <div className="accessibility-summary-head">
+                  <span><b>{category.label} access</b><small>{category.description}</small></span>
+                  <span><b>{summary.networkMatchedFacilities.toLocaleString()}</b><small>NETWORK-MATCHED / {summary.facilityCount.toLocaleString()} OSM OBJECTS</small></span>
+                </div>
+                {summary.facilityCount === 0 ? <p className="accessibility-no-data">No facilities in this category were present in the imported OSM extract. This is not proof that the service does not exist.</p> : <>
+                  <div className="accessibility-metrics">
+                    <div><small>WITHIN 5 MIN</small><b>{formatCoverage(summary.coverageWithin5MinPct)}</b></div>
+                    <div><small>WITHIN 10 MIN</small><b>{formatCoverage(summary.coverageWithin10MinPct)}</b></div>
+                    <div><small>WITHIN 15 MIN</small><b>{formatCoverage(summary.coverageWithin15MinPct)}</b></div>
+                    <div><small>MEDIAN WALK</small><b>{summary.medianWalkMinutes === null ? '—' : summary.medianWalkMinutes.toFixed(1) + ' min'}</b></div>
+                  </div>
+                  <div className="accessibility-coverage-bar" aria-label={'Ten-minute coverage ' + formatCoverage(summary.coverageWithin10MinPct)}>
+                    <span style={{ width: (summary.coverageWithin10MinPct ?? 0) + '%', background: category.color }} />
+                  </div>
+                </>}
+                <div className="accessibility-footnote">
+                  <span>{summary.gridSamples.toLocaleString()} area-grid cells · {summary.networkMatchedSamples.toLocaleString()} snapped to streets</span>
+                  <span>{accessibilityAnalysis.sampleSpacingM} m spacing · {accessibilityAnalysis.walkingSpeedKph.toFixed(1)} km/h assumed</span>
+                </div>
+                {accessibilityAnalysis.legacyPedestrianAccessFallback && <p className="accessibility-caveat">This saved extract predates pedestrian-access flags. Older links are treated as two-way pedestrian links unless they are motorways; re-import the area for current access-tag screening.</p>}
+              </>;
+            })()}
+            <p className="accessibility-method-note">Method: Dijkstra distances on the imported OSM street/footway graph; amenity and grid-cell snap offsets are included. Coverage is based on equal-area grid cells, not residents or population. OSM may omit entrances, sidewalks, crossings, gates, barriers, service hours and capacity; these outputs are exploratory accessibility indicators, not a complete pedestrian audit.</p>
+          </section>
           <div className="geo-stats">
             <span><b>{dataset.stats.roads.toLocaleString()}</b><small>ROAD WAYS</small></span><span><b>{dataset.stats.buildings.toLocaleString()}</b><small>BUILDINGS</small></span>
             <span><b>{dataset.stats.greenSpaces.toLocaleString()}</b><small>GREEN AREAS</small></span><span><b>{dataset.stats.amenities.toLocaleString()}</b><small>AMENITIES</small></span>
