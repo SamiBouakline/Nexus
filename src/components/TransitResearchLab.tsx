@@ -1,0 +1,376 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, AlertTriangle, ArrowDownToLine, CalendarDays, CheckCircle2, Clock3, Database, FileArchive, MapPinned, Route, TrainFront, Upload } from 'lucide-react';
+import type { GeoDataset } from '../geography/openstreetmap';
+import { describeTransitRouteType, formatGtfsClock } from '../geography/gtfs';
+import type { TransitFeed, TransitJourney } from '../geography/gtfs';
+
+interface Props { dataset: GeoDataset | null; }
+
+type WorkerReply =
+  | { type: 'parsed'; feed: TransitFeed }
+  | { type: 'journey'; journey: TransitJourney | null }
+  | { type: 'error'; operation: 'parse' | 'journey'; message: string };
+
+function localDateValue() {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+}
+
+function slugify(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'transit-study';
+}
+
+function downloadJson(name: string, payload: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+function TransitNetworkPreview({ feed, originId, destinationId }: {
+  feed: TransitFeed; originId: string; destinationId: string;
+}) {
+  const bounds = useMemo(() => {
+    const points = feed.stops.map((stop) => [stop.lon, stop.lat] as [number, number]);
+    if (!points.length) return { west: -1, east: 1, south: -1, north: 1 };
+    return {
+      west: Math.min(...points.map((point) => point[0])),
+      east: Math.max(...points.map((point) => point[0])),
+      south: Math.min(...points.map((point) => point[1])),
+      north: Math.max(...points.map((point) => point[1])),
+    };
+  }, [feed]);
+  const project = (lon: number, lat: number) => ({
+    x: 34 + ((lon - bounds.west) / Math.max(0.0001, bounds.east - bounds.west)) * 832,
+    y: 306 - ((lat - bounds.south) / Math.max(0.0001, bounds.north - bounds.south)) * 270,
+  });
+  const routeById = useMemo(() => new Map(feed.routes.map((route) => [route.id, route])), [feed]);
+  const stops = feed.stops.length > 900
+    ? feed.stops.filter((_, index) => index % Math.ceil(feed.stops.length / 900) === 0)
+    : feed.stops;
+  const shapes = feed.shapes.length > 220 ? feed.shapes.filter((_, index) => index % Math.ceil(feed.shapes.length / 220) === 0) : feed.shapes;
+  const origin = feed.stops.find((stop) => stop.id === originId);
+  const destination = feed.stops.find((stop) => stop.id === destinationId);
+
+  return <div className="transit-map-wrap">
+    <svg className="transit-network-map" viewBox="0 0 900 340" role="img" aria-label="Imported GTFS transit route shapes and stop locations">
+      <defs>
+        <pattern id="transit-map-grid" width="36" height="36" patternUnits="userSpaceOnUse">
+          <path d="M36 0H0V36" fill="none" stroke="rgba(32,54,41,.08)" strokeWidth="1" />
+        </pattern>
+      </defs>
+      <rect width="900" height="340" fill="#eef0e6" />
+      <rect width="900" height="340" fill="url(#transit-map-grid)" />
+      {shapes.map((shape) => {
+        const route = routeById.get(shape.routeId);
+        const stride = Math.max(1, Math.ceil(shape.points.length / 120));
+        const points = shape.points.filter((_, index) => index % stride === 0 || index === shape.points.length - 1)
+          .map(([lon, lat]) => {
+            const point = project(lon, lat);
+            return point.x + ',' + point.y;
+          }).join(' ');
+        return <polyline key={shape.id} points={points} fill="none" stroke={route?.color ?? '#78947b'}
+          strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" strokeOpacity=".68" />;
+      })}
+      {stops.map((stop) => {
+        const point = project(stop.lon, stop.lat);
+        const selected = stop.id === originId || stop.id === destinationId;
+        return <circle key={stop.id} cx={point.x} cy={point.y} r={selected ? 5.5 : 1.9}
+          fill={stop.id === originId ? '#16866c' : stop.id === destinationId ? '#c16f4a' : '#304b38'}
+          stroke={selected ? '#fffdf7' : 'none'} strokeWidth="2" opacity={selected ? 1 : .52} />;
+      })}
+      {origin && <text x={project(origin.lon, origin.lat).x + 10} y={project(origin.lon, origin.lat).y - 9}
+        fill="#146b58" fontSize="10" fontWeight="700">ORIGIN</text>}
+      {destination && <text x={project(destination.lon, destination.lat).x + 10} y={project(destination.lon, destination.lat).y - 9}
+        fill="#a65b3d" fontSize="10" fontWeight="700">DESTINATION</text>}
+      {!feed.shapes.length && <text x="450" y="170" textAnchor="middle" fill="#68786a" fontSize="13">
+        This feed has no shapes.txt geometry — stop locations are shown only.
+      </text>}
+    </svg>
+    <div className="transit-map-legend"><span><i className="transit-legend-route" /> ROUTE SHAPES</span><span><i className="transit-legend-stop" /> GTFS STOP / PLATFORM</span><span><i className="transit-legend-origin" /> SELECTED ENDPOINTS</span></div>
+  </div>;
+}
+
+function JourneyResult({ journey, feed, exportReport }: {
+  journey: TransitJourney; feed: TransitFeed; exportReport: () => void;
+}) {
+  const routeById = new Map(feed.routes.map((route) => [route.id, route]));
+  return <section className="transit-journey-result" aria-live="polite">
+    <div className="transit-result-head">
+      <div><span className="transit-overline">EARLIEST SCHEDULED ARRIVAL</span><strong>{Math.floor(journey.totalMinutes)}<small> MIN</small></strong></div>
+      <div className="transit-result-arrival"><small>ARRIVAL</small><b>{formatGtfsClock(journey.arrival)}</b></div>
+      <button className="transit-export-button" onClick={exportReport}><ArrowDownToLine size={14} /> EXPORT</button>
+    </div>
+    <div className="transit-result-meta">
+      <span><Clock3 size={13} /> {journey.initialWaitMinutes.toFixed(0)} min initial wait</span>
+      <span><Route size={13} /> {journey.transfers} {journey.transfers === 1 ? 'transfer' : 'transfers'}</span>
+      <span><CalendarDays size={13} /> Service day {journey.serviceDate}</span>
+      <span><TrainFront size={13} /> {journey.transferBufferMinutes} min transfer buffer</span>
+    </div>
+    <div className="transit-itinerary">
+      {journey.legs.map((leg, index) => {
+        const route = routeById.get(leg.routeId);
+        return <article className="transit-leg" key={leg.tripId + '-' + index}>
+          <div className="transit-leg-marker"><span style={{ background: route?.color ?? '#78947b' }}>{index + 1}</span>{index < journey.legs.length - 1 && <i />}</div>
+          <div className="transit-leg-main">
+            <div className="transit-leg-top"><b>{leg.routeLabel}</b><small>{describeTransitRouteType(leg.routeType)}</small><strong>{formatGtfsClock(leg.departure)} → {formatGtfsClock(leg.arrival)}</strong></div>
+            <div className="transit-leg-stops"><span><b>{leg.fromStopName}</b><small>BOARD</small></span><span><b>{leg.toStopName}</b><small>ALIGHT · {leg.stopCount} {leg.stopCount === 1 ? 'segment' : 'segments'}</small></span></div>
+          </div>
+        </article>;
+      })}
+    </div>
+    <p className="transit-result-note">A timetable-derived itinerary from this static GTFS snapshot. It excludes live vehicle positions, realtime delays, fare optimisation, and feed-specific transfer rules. Times are interpreted in the agency service-day clock; values after midnight may be shown as +1d.</p>
+  </section>;
+}
+
+export function TransitResearchLab({ dataset }: Props) {
+  const [feed, setFeed] = useState<TransitFeed | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState('');
+  const [journeyError, setJourneyError] = useState('');
+  const [journey, setJourney] = useState<TransitJourney | null>(null);
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [licence, setLicence] = useState('');
+  const [originId, setOriginId] = useState('');
+  const [destinationId, setDestinationId] = useState('');
+  const [serviceDate, setServiceDate] = useState(localDateValue);
+  const [departureTime, setDepartureTime] = useState('08:30');
+  const [transferBuffer, setTransferBuffer] = useState(3);
+  const workerRef = useRef<Worker | null>(null);
+
+  useEffect(() => () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!feed) return;
+    const centre = dataset?.center;
+    let sorted = feed.stops;
+    if (centre) {
+      sorted = [...feed.stops].sort((a, b) => {
+        const da = (a.lat - centre.lat) ** 2 + ((a.lon - centre.lon) * Math.cos(centre.lat * Math.PI / 180)) ** 2;
+        const db = (b.lat - centre.lat) ** 2 + ((b.lon - centre.lon) * Math.cos(centre.lat * Math.PI / 180)) ** 2;
+        return da - db;
+      });
+    }
+    setOriginId(sorted[0]?.id ?? '');
+    setDestinationId(sorted.find((stop) => stop.id !== sorted[0]?.id)?.id ?? '');
+    setJourney(null);
+    setJourneyError('');
+  }, [feed, dataset?.center?.lat, dataset?.center?.lon]);
+
+  const routeTypeCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const route of feed?.routes ?? []) counts.set(route.type, (counts.get(route.type) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => a[0] - b[0]);
+  }, [feed]);
+
+  const stopsInStudyArea = useMemo(() => {
+    if (!feed || !dataset) return null;
+    const { west, east, north, south } = dataset.bounds;
+    return feed.stops.filter((stop) => stop.lon >= west && stop.lon <= east && stop.lat >= south && stop.lat <= north).length;
+  }, [feed, dataset]);
+
+  const importFeed = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setError('Choose a GTFS Schedule ZIP archive. Extracted folders are not accepted by this importer.');
+      return;
+    }
+    if (file.size > 80 * 1024 * 1024) {
+      setError('The compressed archive exceeds the 80 MB import limit.');
+      return;
+    }
+    if (sourceUrl.trim()) {
+      try {
+        const parsed = new URL(sourceUrl);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('Unsupported protocol');
+      } catch {
+        setError('Enter a valid public source URL, or leave the field blank.');
+        return;
+      }
+    }
+    setError('');
+    setJourneyError('');
+    setJourney(null);
+    setBusy(true);
+    setFeed(null);
+    workerRef.current?.terminate();
+    const worker = new Worker(new URL('../workers/gtfs.worker.ts', import.meta.url), { type: 'module' });
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+      if (event.data.type === 'parsed') {
+        setFeed(event.data.feed);
+        setBusy(false);
+        return;
+      }
+      if (event.data.type === 'journey') {
+        setJourney(event.data.journey);
+        setJourneyError(event.data.journey ? '' : 'No scheduled itinerary was found for this service date and departure time.');
+        setSearching(false);
+        return;
+      }
+      if (event.data.type === 'error') {
+        if (event.data.operation === 'parse') {
+          setError(event.data.message);
+          setBusy(false);
+        } else {
+          setJourneyError(event.data.message);
+          setSearching(false);
+        }
+      }
+    };
+    worker.onerror = () => {
+      setError('The GTFS worker stopped unexpectedly. Try a smaller or standards-compliant archive.');
+      setBusy(false);
+      setSearching(false);
+      worker.terminate();
+      workerRef.current = null;
+    };
+    try {
+      const buffer = await file.arrayBuffer();
+      worker.postMessage({
+        type: 'parse-gtfs',
+        buffer,
+        metadata: {
+          fileName: file.name,
+          sourceUrl: sourceUrl.trim(),
+          licence: licence.trim(),
+          importedAt: new Date().toISOString(),
+        },
+      }, [buffer]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The selected file could not be read.');
+      setBusy(false);
+      worker.terminate();
+      workerRef.current = null;
+    }
+  };
+
+  const searchJourney = () => {
+    if (!feed || !workerRef.current || searching) return;
+    setJourney(null);
+    setJourneyError('');
+    setSearching(true);
+    workerRef.current.postMessage({
+      type: 'find-journey',
+      originStopId: originId,
+      destinationStopId: destinationId,
+      serviceDate,
+      departureTime,
+      transferBufferMinutes: transferBuffer,
+    });
+  };
+
+  const exportReport = () => {
+    if (!feed || !journey) return;
+    downloadJson('nexus-transit-itinerary-' + slugify(feed.metadata.fileName) + '.json', {
+      product: 'NEXUS / TRANSIT RESEARCH',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      source: feed.metadata,
+      feedCounts: feed.counts,
+      query: { serviceDate, departureTime, transferBufferMinutes: transferBuffer, originStopId: originId, destinationStopId: destinationId },
+      journey,
+      feedWarnings: feed.warnings,
+      method: 'Earliest-arrival Connection Scan Algorithm over active static GTFS service connections. Walking access/egress, fares, frequency expansion, live updates and feed-specific transfer rules are not included.',
+    });
+  };
+
+  const replaceFeed = () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setFeed(null);
+    setJourney(null);
+    setError('');
+    setJourneyError('');
+  };
+
+  return <section className="transit-lab panel" aria-labelledby="transit-lab-title">
+    <div className="transit-lab-heading">
+      <div>
+        <span className="transit-lab-kicker">NEXUS / SCHEDULED MOBILITY / 07</span>
+        <h2 id="transit-lab-title">Transit, on its <em>own terms.</em></h2>
+        <p>Import an agency-published GTFS Schedule feed and interrogate actual stop sequences, service calendars and scheduled departures. Timetables are evaluated separately from the OSM street graph.</p>
+      </div>
+      <div className="transit-lab-stamp"><TrainFront size={18} /><span>GTFS<br />SCHEDULE</span></div>
+    </div>
+
+    <div className="transit-import-panel">
+      <div className="transit-import-top">
+        <span className="transit-import-icon"><FileArchive size={18} /></span>
+        <div><b>01 / Schedule feed ingestion</b><small>GTFS STATIC · ZIP ARCHIVE · SHA-256 FINGERPRINT</small></div>
+        {feed && <span className="transit-import-status"><CheckCircle2 size={14} /> VALIDATED</span>}
+      </div>
+      <div className="transit-import-fields">
+        <label>PUBLIC SOURCE URL <input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://agency.gov/gtfs.zip" spellCheck={false} /></label>
+        <label>LICENCE / TERMS <input value={licence} onChange={(event) => setLicence(event.target.value)} placeholder="e.g. Open Government Licence" /></label>
+        <label className="transit-upload-control"><Upload size={15} /> {busy ? 'Reading archive…' : 'Choose GTFS ZIP'}<input type="file" accept=".zip,application/zip" disabled={busy} onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          if (file) void importFeed(file);
+          event.currentTarget.value = '';
+        }} /></label>
+        {feed && <button className="transit-replace-button" onClick={replaceFeed}>Replace feed</button>}
+      </div>
+      {busy && <div className="transit-processing" role="status"><span /><b>Validating schedule tables in a background worker…</b><small>ZIP integrity · table structure · stop/trip references · monotonic times</small></div>}
+      {error && <p className="transit-error" role="alert"><AlertTriangle size={14} /> {error}</p>}
+      <p className="transit-import-footnote">Accepts standard GTFS Schedule ZIP files. The archive is processed locally in your browser; only recognised text tables are retained. 80 MB compressed / 120 MB expanded limits apply. No feed is uploaded to a NEXUS server.</p>
+    </div>
+
+    {feed && <>
+      <div className="transit-feed-overview">
+        <div className="transit-feed-title"><div><span className="transit-overline">02 / IMPORTED DATASET</span><h3>{feed.metadata.agencyNames.join(' · ') || feed.metadata.fileName}</h3><p>{feed.metadata.fileName} · imported {new Date(feed.metadata.importedAt).toLocaleString()}</p></div>
+          <div className="transit-fingerprint"><small>SHA-256</small><code>{feed.metadata.sha256 === 'unavailable' ? 'UNAVAILABLE' : feed.metadata.sha256.slice(0, 16) + '…'}</code></div>
+        </div>
+        <div className="transit-stat-grid">
+          <div><strong>{feed.counts.stops.toLocaleString()}</strong><span>STOPS / PLATFORMS</span></div>
+          <div><strong>{feed.counts.routes.toLocaleString()}</strong><span>ROUTES</span></div>
+          <div><strong>{feed.counts.trips.toLocaleString()}</strong><span>TRIPS IN FEED</span></div>
+          <div><strong>{feed.counts.connections.toLocaleString()}</strong><span>SCHEDULED CONNECTIONS</span></div>
+        </div>
+        <div className="transit-type-breakdown">{routeTypeCounts.map(([type, count]) => <span key={type}><i />{describeTransitRouteType(type)} <b>{count}</b></span>)}</div>
+        <div className="transit-meta-strip">
+          <span><Database size={13} /> {feed.metadata.agencyTimezones.join(', ') || 'Timezone not supplied'}</span>
+          <span><MapPinned size={13} /> {stopsInStudyArea === null ? 'Load an OSM study area for geographic coverage comparison' : stopsInStudyArea.toLocaleString() + ' stops inside the loaded OSM bounding box'}</span>
+          <span><Route size={13} /> {feed.counts.shapeLines.toLocaleString()} route shapes</span>
+        </div>
+        <TransitNetworkPreview feed={feed} originId={originId} destinationId={destinationId} />
+      </div>
+
+      <div className="transit-planner-panel">
+        <div className="transit-planner-title"><span className="transit-overline">03 / SCHEDULE QUERY</span><b>Find a departure.</b><small>Earliest arrival · fixed service date · feed-local service-day clock</small></div>
+        <div className="transit-query-grid">
+          <label>FROM STOP <select value={originId} onChange={(event) => setOriginId(event.target.value)}>
+            {feed.stops.map((stop) => <option key={stop.id} value={stop.id}>{stop.name} · {stop.id}</option>)}
+          </select></label>
+          <label>TO STOP <select value={destinationId} onChange={(event) => setDestinationId(event.target.value)}>
+            {feed.stops.map((stop) => <option key={stop.id} value={stop.id}>{stop.name} · {stop.id}</option>)}
+          </select></label>
+          <label>SERVICE DATE <input type="date" value={serviceDate} onChange={(event) => setServiceDate(event.target.value)} /></label>
+          <label>DEPART NO EARLIER THAN <input value={departureTime} onChange={(event) => setDepartureTime(event.target.value)} placeholder="08:30" /></label>
+          <label>TRANSFER BUFFER <select value={transferBuffer} onChange={(event) => setTransferBuffer(Number(event.target.value))}>
+            <option value={0}>0 minutes</option><option value={2}>2 minutes</option><option value={3}>3 minutes</option><option value={5}>5 minutes</option><option value={8}>8 minutes</option><option value={10}>10 minutes</option>
+          </select></label>
+          <button className="transit-search-button" onClick={searchJourney} disabled={searching || !originId || !destinationId || originId === destinationId}>
+            {searching ? <><Activity size={15} className="transit-spin" /> Scanning timetable…</> : <><Route size={15} /> Find scheduled journey</>}
+          </button>
+        </div>
+        <p className="transit-clock-note">GTFS allows service times beyond 24:00. Enter 25:15 for 1:15 AM on the following civil day. The service date remains the day on which that service began.</p>
+        {journeyError && <p className="transit-error" role="alert"><AlertTriangle size={14} /> {journeyError}</p>}
+        {journey && <JourneyResult journey={journey} feed={feed} exportReport={exportReport} />}
+      </div>
+
+      {feed.warnings.length > 0 && <details className="transit-warnings">
+        <summary><AlertTriangle size={14} /> Import limitations & validation notes <b>{feed.warnings.length}</b></summary>
+        <ul>{feed.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+      </details>}
+      <div className="transit-method-note"><b>MODEL CONTRACT</b><span>Static scheduled service only. NEXUS does not infer live vehicle positions, delays, occupancy, fare eligibility, wheelchair pathway continuity, or complete first/last-mile walking time from this feed. Trips listed in frequencies.txt are excluded rather than treated as fixed departures. Explicit transfers.txt rules are reported but not enforced; the chosen global transfer buffer is used instead.</span></div>
+    </>}
+  </section>;
+}
