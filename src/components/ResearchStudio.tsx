@@ -16,6 +16,7 @@ import { createWorkspacePackage, readWorkspacePackage } from '../workspace/packa
 import type { WorkspaceProject } from '../workspace/projects';
 import { NetworkResearchLab } from './NetworkResearchLab';
 import { ValidationLaboratory } from './ValidationLaboratory';
+import { TransitResearchLab } from './TransitResearchLab';
 
 interface Props { state: CityState; onRestoreState: (state: CityState) => void; }
 
@@ -755,6 +756,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     </div>
     <ValidationLaboratory dataset={dataset} accessibility={accessibilityAnalysis} />
     <NetworkResearchLab dataset={dataset} />
+    <TransitResearchLab dataset={dataset} />
     <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
   </section>;
 }
