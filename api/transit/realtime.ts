@@ -45,9 +45,9 @@ export async function GET(request: Request): Promise<Response> {
       const update = entity.tripUpdate;
       const tripId = update?.trip?.tripId ?? '';
       if (!tripId) return [];
-      const delays = (update?.stopTimeUpdate ?? []).flatMap((item) => [
-        item.departure?.delay, item.arrival?.delay,
-      ]).filter((value): value is number => value !== null && value !== undefined);
+      const delays = (update?.stopTimeUpdate ?? [])
+        .map((item) => item.departure?.delay ?? item.arrival?.delay)
+        .filter((value): value is number => value !== null && value !== undefined);
       const meanDelay = delays.length ? delays.reduce((sum, value) => sum + value, 0) / delays.length : null;
       return [{
         tripId,
