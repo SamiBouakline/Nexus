@@ -647,7 +647,9 @@ export function findScheduledJourney(
     if (onTrip) priorPath = onTrip;
     else {
       const label = labels.get(connection.fromStopId);
-      if (!connection.pickupAllowed || !label || label.arrival + transferBufferSeconds > connection.departure) continue;
+      if (!connection.pickupAllowed || !label) continue;
+      const minimumBoardingTime = label.path ? label.arrival + transferBufferSeconds : label.arrival;
+      if (minimumBoardingTime > connection.departure) continue;
       priorPath = label.path;
     }
 
