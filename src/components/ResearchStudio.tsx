@@ -466,6 +466,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       onRestoreState(imported.state);
       setDataset(imported.dataset);
       setExperimentResults(imported.experiments);
+       setTransitFeed(imported.transitFeed ?? null);
       setOrigin(null); setDestination(null); setSelectedAmenity(null); setMapZoom(1); setMapFocus(null);
       setNotice('Imported and restored "' + imported.name + '". The original saved workspace was not overwritten.');
     } catch (error) {
