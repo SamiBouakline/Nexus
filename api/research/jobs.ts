@@ -48,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
     const result = await pool.query(
       `INSERT INTO nexus_research_jobs (job_type, payload, idempotency_key)
        VALUES ($1, $2::jsonb, $3)
-       ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL
+       ON CONFLICT (idempotency_key)
        DO UPDATE SET idempotency_key = EXCLUDED.idempotency_key
        RETURNING id, job_type, status, created_at`,
       [body.jobType, payloadText, idempotencyKey],
