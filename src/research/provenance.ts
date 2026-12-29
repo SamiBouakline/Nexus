@@ -11,6 +11,17 @@ export const NEXUS_ALGORITHM_VERSIONS = {
   validation: 'category-aware-inventory-match/1.0',
 } as const;
 
+export interface EnvironmentalSourceProvenance {
+  name: string;
+  sourceUrl: string;
+  licence: string;
+  asOfDate: string;
+  retrievedAt: string;
+  sha256: string;
+  recordCount: number;
+  metrics: string[];
+}
+
 export interface ProvenanceManifest {
   schema: 'nexus-provenance/1.0';
   id: string;
@@ -21,6 +32,7 @@ export interface ProvenanceManifest {
   sources: {
     geography: { name: string; source: string; importedAt: string; counts: GeoDataset['stats'] } | null;
     transit: { name: string; sourceUrl: string; licence: string; importedAt: string; sha256: string; timezone: string[] } | null;
+    environmental: EnvironmentalSourceProvenance[];
   };
   inputs: {
     studyBounds: GeoDataset['bounds'] | null;
@@ -60,8 +72,9 @@ export async function createProvenanceManifest(input: {
   feed: TransitFeed | null;
   experimentResults: ScenarioResult[] | null;
   experimentSettings?: { replicates: number; horizon: number };
+  environmentalSources?: EnvironmentalSourceProvenance[];
 }): Promise<ProvenanceManifest> {
-  const { state, dataset, feed, experimentResults, experimentSettings } = input;
+  const { state, dataset, feed, experimentResults, experimentSettings, environmentalSources = [] } = input;
   const createdAt = new Date().toISOString();
   const studyIdentity = dataset ? {
     place: dataset.place,
@@ -78,6 +91,7 @@ export async function createProvenanceManifest(input: {
     algorithms: NEXUS_ALGORITHM_VERSIONS,
     interventions: state.interventions.map((item) => item.id).sort(),
     simulationTick: state.tick,
+    environmentalSources,
     experimentSettings: {
       replicates: experimentSettings?.replicates ?? null,
       horizon: experimentSettings?.horizon ?? null,
@@ -110,6 +124,7 @@ export async function createProvenanceManifest(input: {
         sha256: feed.metadata.sha256,
         timezone: feed.metadata.agencyTimezones,
       } : null,
+      environmental: environmentalSources,
     },
     inputs: {
       studyBounds: dataset?.bounds ?? null,
@@ -137,6 +152,7 @@ export async function createProvenanceManifest(input: {
       'This manifest fingerprints the imported OSM geometry and tags, static GTFS source hash, current intervention state and recorded experiment configuration.',
       'A fingerprint is an integrity identifier, not proof that an upstream source was accurate, complete, current or licensed for a particular use.',
       'Model output remains exploratory. Reproducibility requires retaining the exact source archives and executing the recorded model version.',
+      'Environmental source hashes identify the imported response or CSV file. They do not certify the accuracy of the measurement method or provider model.'
       'The environmental model algorithms listed here are morphology proxies unless a separate observed environmental dataset is explicitly imported.',
     ],
   };
