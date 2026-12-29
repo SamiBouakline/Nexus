@@ -30,13 +30,12 @@ function haversineMeters(a: { lat: number; lon: number }, b: { lat: number; lon:
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-function pathLength(dataset: GeoDataset, path: string[], nodes: Map<string, StreetNode>): number {
+function pathLength(path: string[], edgeDistances: Map<string, Map<string, number>>): number {
   let total = 0;
   for (let index = 1; index < path.length; index += 1) {
-    const a = nodes.get(path[index - 1]);
-    const b = nodes.get(path[index]);
-    if (!a || !b) return Infinity;
-    total += haversineMeters(a, b);
+    const distance = edgeDistances.get(path[index - 1])?.get(path[index]);
+    if (distance === undefined) return Infinity;
+    total += distance;
   }
   return total;
 }
@@ -53,7 +52,16 @@ function bestWalkLeg(
     .sort((a, b) => a.airDistance - b.airDistance)
     .slice(0, MAX_CANDIDATES_PER_ENDPOINT);
 
-  const nodes = new Map(dataset.nodes.map((node) => [node.id, node]));
+  const edgeDistances = new Map<string, Map<string, number>>();
+  const addEdgeDistance = (from: string, to: string, distance: number) => {
+    const neighbours = edgeDistances.get(from) ?? new Map<string, number>();
+    neighbours.set(to, Math.min(neighbours.get(to) ?? Infinity, distance));
+    edgeDistances.set(from, neighbours);
+  };
+  for (const edge of dataset.edges) {
+    addEdgeDistance(edge.from, edge.to, edge.distanceM);
+    if (edge.walkReverse !== false) addEdgeDistance(edge.to, edge.from, edge.distanceM);
+  }
   let best: { stop: TransitStop; distanceMeters: number } | null = null;
   for (const candidate of candidates) {
     const snapped = nearestStreetNode(dataset, candidate.stop.lat, candidate.stop.lon);
@@ -64,7 +72,7 @@ function bestWalkLeg(
       ? shortestStreetRoute(dataset, endpoint.id, snapped.id, 'walk')
       : shortestStreetRoute(dataset, snapped.id, endpoint.id, 'walk');
     if (!path.length) continue;
-    const networkDistance = pathLength(dataset, path, nodes);
+    const networkDistance = pathLength(path, edgeDistances);
     if (!Number.isFinite(networkDistance)) continue;
     const distanceMeters = networkDistance + snapDistance;
     if (!best || distanceMeters < best.distanceMeters) best = { stop: candidate.stop, distanceMeters };
