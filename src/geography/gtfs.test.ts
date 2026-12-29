@@ -52,7 +52,7 @@ const files = {
   'calendar_dates.txt': [
     'service_id,date,exception_type',
     'sunday,20261227,1',
-    'weekday,20261228,2',
+    'weekday,20261229,2',
   ].join('\n'),
   'shapes.txt': [
     'shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence',
@@ -132,13 +132,12 @@ describe('scheduled connection scan', () => {
     const journey = findScheduledJourney(feed, 'C', 'D', '2026-12-27', '25:00', 3);
     expect(journey?.arrival).toBe(25 * 3600 + 25 * 60);
     expect(journey?.legs[0].tripId).toBe('sunday-trip');
-    expect(findScheduledJourney(feed, 'A', 'D', '2026-12-28', '08:30', 3)).not.toBeNull();
     expect(findScheduledJourney(feed, 'A', 'D', '2026-12-28', '08:30', 3)?.legs[0].tripId).toBe('bus-1');
   });
 
   it('returns no itinerary where service is inactive and rejects invalid requests', async () => {
     const feed = await makeFeed();
-    expect(findScheduledJourney(feed, 'A', 'D', '2026-12-29', '23:59', 3)).toBeNull();
+    expect(() => findScheduledJourney(feed, 'A', 'D', '2026-12-29', '08:30', 3)).toThrow(/no calendar service is active/i);
     expect(() => findScheduledJourney(feed, 'A', 'A', '2026-12-28', '08:30')).toThrow(/different stops/i);
     expect(() => findScheduledJourney(feed, 'A', 'D', '2026-02-30', '08:30')).toThrow(/valid service date/i);
     expect(() => findScheduledJourney(feed, 'A', 'D', '2026-12-28', '48:30')).toThrow(/valid GTFS service time/i);
