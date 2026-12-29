@@ -1,29 +1,64 @@
-import { importGtfsZip } from '../geography/gtfs';
-import type { GtfsImportMetadata, TransitFeed } from '../geography/gtfs';
+import { findScheduledJourney, importGtfsZip } from '../geography/gtfs';
+import type { GtfsImportMetadata, TransitFeed, TransitJourney } from '../geography/gtfs';
 
-interface RequestMessage {
-  type: 'parse-gtfs';
-  buffer: ArrayBuffer;
-  metadata: GtfsImportMetadata;
-}
+type RequestMessage =
+  | { type: 'parse-gtfs'; buffer: ArrayBuffer; metadata: GtfsImportMetadata }
+  | {
+      type: 'find-journey';
+      originStopId: string;
+      destinationStopId: string;
+      serviceDate: string;
+      departureTime: string;
+      transferBufferMinutes: number;
+    };
+
 type ResponseMessage =
-  | { type: 'success'; feed: TransitFeed }
-  | { type: 'error'; message: string };
+  | { type: 'parsed'; feed: TransitFeed }
+  | { type: 'journey'; journey: TransitJourney | null }
+  | { type: 'error'; operation: 'parse' | 'journey'; message: string };
 
 const workerScope = self as unknown as {
   onmessage: ((event: MessageEvent<RequestMessage>) => void) | null;
   postMessage: (message: ResponseMessage) => void;
 };
 
+let activeFeed: TransitFeed | null = null;
+
 workerScope.onmessage = async (event) => {
-  try {
-    if (event.data.type !== 'parse-gtfs') return;
-    const feed = await importGtfsZip(event.data.buffer, event.data.metadata);
-    workerScope.postMessage({ type: 'success', feed });
-  } catch (error) {
-    workerScope.postMessage({
-      type: 'error',
-      message: error instanceof Error ? error.message : 'The GTFS import failed.',
-    });
+  const message = event.data;
+  if (message.type === 'parse-gtfs') {
+    try {
+      activeFeed = await importGtfsZip(message.buffer, message.metadata);
+      workerScope.postMessage({ type: 'parsed', feed: activeFeed });
+    } catch (error) {
+      activeFeed = null;
+      workerScope.postMessage({
+        type: 'error',
+        operation: 'parse',
+        message: error instanceof Error ? error.message : 'The GTFS import failed.',
+      });
+    }
+    return;
+  }
+
+  if (message.type === 'find-journey') {
+    try {
+      if (!activeFeed) throw new Error('Import a GTFS feed before searching its schedule.');
+      const journey = findScheduledJourney(
+        activeFeed,
+        message.originStopId,
+        message.destinationStopId,
+        message.serviceDate,
+        message.departureTime,
+        message.transferBufferMinutes,
+      );
+      workerScope.postMessage({ type: 'journey', journey });
+    } catch (error) {
+      workerScope.postMessage({
+        type: 'error',
+        operation: 'journey',
+        message: error instanceof Error ? error.message : 'The scheduled journey search failed.',
+      });
+    }
   }
 };
