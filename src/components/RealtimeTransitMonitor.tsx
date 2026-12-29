@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Radio, RefreshCw, TrainFront } from 'lucide-react';
+import { AlertTriangle, Radio, RefreshCw } from 'lucide-react';
 import type { TransitFeed } from '../geography/gtfs';
 import './research-data.css';
 
