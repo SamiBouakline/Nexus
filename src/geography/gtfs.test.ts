@@ -206,6 +206,73 @@ describe('GTFS schedule ingestion', () => {
     expect(feed.stops.some((stop) => stop.id === 'BAD' || stop.id === 'STATION')).toBe(false);
     expect(feed.warnings.some((warning) => warning.includes('stop rows were skipped'))).toBe(true);
   });
+
+  it('expands frequency-based service windows and labels exact_times=0 as approximate', async () => {
+    const amended = {
+      ...files,
+      'frequencies.txt': [
+        'trip_id,start_time,end_time,headway_secs,exact_times',
+        'bus-1,08:30:00,09:00:00,600,0',
+      ].join('\\n'),
+    };
+    const feed = await parseGtfsTextFiles(amended, { fileName: 'frequency-feed.zip' });
+    expect(feed.counts.expandedFrequencyDepartures).toBe(3);
+    expect(feed.counts.approximateFrequencyDepartures).toBe(3);
+    expect(feed.connections.filter((connection) => connection.frequencyBased)).toHaveLength(6);
+    const journey = findScheduledJourney(feed, 'A', 'B', '2026-12-28', '08:41', 3);
+    expect(journey?.frequencyBased).toBe(true);
+    expect(journey?.frequencyApproximation).toBe(true);
+    expect(journey?.firstDeparture).toBe(8 * 3600 + 50 * 60);
+  });
+
+  it('expands exact frequency departures without marking them approximate', async () => {
+    const amended = {
+      ...files,
+      'frequencies.txt': [
+        'trip_id,start_time,end_time,headway_secs,exact_times',
+        'bus-1,08:30:00,09:00:00,600,1',
+      ].join('\\n'),
+    };
+    const feed = await parseGtfsTextFiles(amended, { fileName: 'exact-frequency-feed.zip' });
+    const journey = findScheduledJourney(feed, 'A', 'B', '2026-12-28', '08:41', 3);
+    expect(journey?.frequencyBased).toBe(true);
+    expect(journey?.frequencyApproximation).toBe(false);
+    expect(journey?.firstDeparture).toBe(8 * 3600 + 50 * 60);
+  });
+
+  it('applies prohibited and timed transfer rules to trip-to-trip connections', async () => {
+    const prohibited = await parseGtfsTextFiles({
+      ...files,
+      'transfers.txt': [
+        'from_stop_id,to_stop_id,from_route_id,to_route_id,transfer_type',
+        'B,B,bus,rail,3',
+      ].join('\\n'),
+    }, { fileName: 'prohibited-transfer.zip' });
+    expect(prohibited.transferRules).toHaveLength(1);
+    expect(findScheduledJourney(prohibited, 'A', 'D', '2026-12-28', '08:30', 0)).toBeNull();
+
+    const timed = await parseGtfsTextFiles({
+      ...files,
+      'transfers.txt': [
+        'from_stop_id,to_stop_id,from_route_id,to_route_id,transfer_type',
+        'B,B,bus,rail,1',
+      ].join('\\n'),
+    }, { fileName: 'timed-transfer.zip' });
+    const journey = findScheduledJourney(timed, 'A', 'D', '2026-12-28', '08:30', 10);
+    expect(journey?.legs[1].departure).toBe(8 * 3600 + 47 * 60);
+  });
+
+  it('enforces feed-specific minimum transfer time', async () => {
+    const feed = await parseGtfsTextFiles({
+      ...files,
+      'transfers.txt': [
+        'from_stop_id,to_stop_id,transfer_type,min_transfer_time',
+        'B,B,2,600',
+      ].join('\\n'),
+    }, { fileName: 'minimum-transfer.zip' });
+    expect(findScheduledJourney(feed, 'A', 'D', '2026-12-28', '08:30', 0)).toBeNull();
+  });
+
 });
 
 describe('scheduled connection scan', () => {

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AlertTriangle, ArrowDownToLine, CalendarDays, CheckCircle2, Clock3, Database, FileArchive, MapPinned, Route, TrainFront, Upload } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowDownToLine, CalendarDays, CheckCircle2, Clock3, Database, FileArchive, MapPinned, Route, TrainFront, Upload, Footprints } from 'lucide-react';
 import type { GeoDataset } from '../geography/openstreetmap';
 import { describeTransitRouteType, formatGtfsClock } from '../geography/gtfs';
 import type { TransitFeed, TransitJourney } from '../geography/gtfs';
+import { connectMapEndpointsToTransit } from '../geography/transit-access';
+import type { TransitWalkConnection } from '../geography/transit-access';
 
-interface Props { dataset: GeoDataset | null; feed: TransitFeed | null; onFeedChange: (feed: TransitFeed | null) => void; }
+interface Props { dataset: GeoDataset | null; feed: TransitFeed | null; onFeedChange: (feed: TransitFeed | null) => void; walkOriginNodeId: string | null; walkDestinationNodeId: string | null; }
 
 type WorkerReply =
   | { type: 'parsed'; feed: TransitFeed }
@@ -155,13 +157,13 @@ function TransitNetworkPreview({ feed, originId, destinationId }: {
   </div>;
 }
 
-function JourneyResult({ journey, feed, exportReport }: {
-  journey: TransitJourney; feed: TransitFeed; exportReport: () => void;
+function JourneyResult({ journey, feed, walkConnection, exportReport }: {
+  journey: TransitJourney; feed: TransitFeed; walkConnection: TransitWalkConnection | null; exportReport: () => void;
 }) {
   const routeById = new Map(feed.routes.map((route) => [route.id, route]));
   return <section className="transit-journey-result" aria-live="polite">
     <div className="transit-result-head">
-      <div><span className="transit-overline">EARLIEST SCHEDULED ARRIVAL</span><strong>{Math.floor(journey.totalMinutes)}<small> MIN</small></strong></div>
+      <div><span className="transit-overline">{walkConnection ? 'ESTIMATED DOOR-TO-DOOR' : 'EARLIEST SCHEDULED ARRIVAL'}</span><strong>{Math.ceil(journey.totalMinutes + (walkConnection?.originWalkMinutes ?? 0) + (walkConnection?.destinationWalkMinutes ?? 0))}<small> MIN</small></strong></div>
       <div className="transit-result-arrival"><small>ARRIVAL</small><b>{formatGtfsClock(journey.arrival)}</b></div>
       <button className="transit-export-button" onClick={exportReport}><ArrowDownToLine size={14} /> EXPORT</button>
     </div>
@@ -169,8 +171,14 @@ function JourneyResult({ journey, feed, exportReport }: {
       <span><Clock3 size={13} /> {journey.initialWaitMinutes.toFixed(0)} min initial wait</span>
       <span><Route size={13} /> {journey.transfers} {journey.transfers === 1 ? 'transfer' : 'transfers'}</span>
       <span><CalendarDays size={13} /> Service day {journey.serviceDate}</span>
-      <span><TrainFront size={13} /> {journey.transferBufferMinutes} min transfer buffer</span>
+      <span><TrainFront size={13} /> {journey.transferBufferMinutes} min default buffer</span>
+      {journey.frequencyBased && <span><Activity size={13} /> {journey.frequencyApproximation ? 'Headway-based approximation' : 'Exact frequency departures'}</span>}
     </div>
+    {walkConnection && <div className="transit-walk-summary">
+      <span><Footprints size={13} /> ACCESS · {walkConnection.originWalkMinutes.toFixed(1)} min / {walkConnection.originWalkMeters.toFixed(0)} m to {walkConnection.originStopName}</span>
+      <span><Footprints size={13} /> EGRESS · {walkConnection.destinationWalkMinutes.toFixed(1)} min / {walkConnection.destinationWalkMeters.toFixed(0)} m from {walkConnection.destinationStopName}</span>
+      <small>Door-to-door time adds OSM network walking access/egress to the scheduled transit estimate. Walking speed: {walkConnection.walkingSpeedKph.toFixed(1)} km/h.</small>
+    </div>}
     <div className="transit-itinerary">
       {journey.legs.map((leg, index) => {
         const route = routeById.get(leg.routeId);
@@ -183,16 +191,18 @@ function JourneyResult({ journey, feed, exportReport }: {
         </article>;
       })}
     </div>
-    <p className="transit-result-note">A timetable-derived itinerary from this static GTFS snapshot. It excludes live vehicle positions, realtime delays, fare optimisation, and feed-specific transfer rules. Times are interpreted in the agency service-day clock; values after midnight may be shown as +1d.</p>
+    <p className="transit-result-note">A timetable-derived itinerary from the imported static GTFS snapshot. Feed-specific transfer types 0–3 are applied; station pathways, fares and accessibility continuity are not. {journey.frequencyApproximation ? 'At least one leg uses exact_times=0 headway service represented by generated headway anchors, not guaranteed clock-time departures. ' : ''}Live updates are shown separately and are not yet propagated into this itinerary. Times use the agency service-day clock; after-midnight values may display as +1d.</p>
   </section>;
 }
 
-export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
+export function TransitResearchLab({ dataset, feed, onFeedChange, walkOriginNodeId, walkDestinationNodeId }: Props) {
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [journeyError, setJourneyError] = useState('');
   const [journey, setJourney] = useState<TransitJourney | null>(null);
+  const [walkConnection, setWalkConnection] = useState<TransitWalkConnection | null>(null);
+  const [walkError, setWalkError] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [licence, setLicence] = useState('');
   const [originId, setOriginId] = useState('');
@@ -202,6 +212,12 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
   const [transferBuffer, setTransferBuffer] = useState(3);
   const workerRef = useRef<Worker | null>(null);
   const workerFeedIdentityRef = useRef('');
+
+  useEffect(() => {
+    setWalkConnection(null);
+    setWalkError('');
+    setJourney(null);
+  }, [dataset?.loadedAt, feed?.metadata.sha256, walkOriginNodeId, walkDestinationNodeId]);
 
   const feedIdentity = (value: TransitFeed) => value.metadata.sha256 + '|' + value.metadata.fileName + '|' + value.metadata.importedAt;
 
@@ -354,6 +370,26 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
     }
   };
 
+  const connectWalkingEndpoints = () => {
+    if (!dataset || !feed || !walkOriginNodeId || !walkDestinationNodeId) {
+      setWalkError('Select a start and destination point on the OSM map before attaching first/last-mile walking.');
+      return;
+    }
+    setWalkError('');
+    try {
+      const connection = connectMapEndpointsToTransit(dataset, feed, walkOriginNodeId, walkDestinationNodeId);
+      if (!connection) throw new Error('No accessible GTFS stop pair was found on the OSM walking graph.');
+      setOriginId(connection.originStopId);
+      setDestinationId(connection.destinationStopId);
+      setWalkConnection(connection);
+      setJourney(null);
+      setJourneyError('');
+    } catch (cause) {
+      setWalkConnection(null);
+      setWalkError(cause instanceof Error ? cause.message : 'Could not route to GTFS stops using the OSM pedestrian network.');
+    }
+  };
+
   const searchJourney = () => {
     if (!feed || !workerRef.current || searching) return;
     setJourney(null);
@@ -379,8 +415,9 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
       feedCounts: feed.counts,
       query: { serviceDate, departureTime, transferBufferMinutes: transferBuffer, originStopId: originId, destinationStopId: destinationId },
       journey,
+      walkConnection,
       feedWarnings: feed.warnings,
-      method: 'Earliest-arrival Connection Scan Algorithm over active static GTFS service connections. Walking access/egress, fares, frequency expansion, live updates and feed-specific transfer rules are not included.',
+      method: 'Earliest-arrival Connection Scan Algorithm over active static GTFS service connections. Feed-specific transfers (types 0–3) and frequency departure windows are applied. OSM first/last-mile access and egress are added when walkConnection is present. GTFS-Realtime is shown as an operational monitor but is not propagated into this itinerary.'
     });
   };
 
@@ -434,7 +471,12 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
           <div><strong>{feed.counts.stops.toLocaleString()}</strong><span>STOPS / PLATFORMS</span></div>
           <div><strong>{feed.counts.routes.toLocaleString()}</strong><span>ROUTES</span></div>
           <div><strong>{feed.counts.trips.toLocaleString()}</strong><span>TRIPS IN FEED</span></div>
-          <div><strong>{feed.counts.connections.toLocaleString()}</strong><span>SCHEDULED CONNECTIONS</span></div>
+          <div><strong>{feed.counts.connections.toLocaleString()}</strong><span>EXPANDED CONNECTIONS</span></div>
+        </div>
+        <div className="transit-meta-strip">
+          <span><Database size={13} /> {(feed.transferRules?.length ?? 0).toLocaleString()} applied transfer rules</span>
+          <span><Activity size={13} /> {(feed.counts.expandedFrequencyDepartures ?? 0).toLocaleString()} frequency departures expanded</span>
+          <span><AlertTriangle size={13} /> {(feed.counts.approximateFrequencyDepartures ?? 0).toLocaleString()} headway approximations</span>
         </div>
         <div className="transit-type-breakdown">{routeTypeCounts.map(([type, count]) => <span key={type}><i />{describeTransitRouteType(type)} <b>{count}</b></span>)}</div>
         <div className="transit-meta-strip">
@@ -447,6 +489,12 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
 
       <div className="transit-planner-panel">
         <div className="transit-planner-title"><span className="transit-overline">03 / SCHEDULE QUERY</span><b>Find a departure.</b><small>Earliest arrival · fixed service date · feed-local service-day clock</small></div>
+        {dataset && walkOriginNodeId && walkDestinationNodeId && <div className="transit-walk-connector">
+          <div><b>OSM FIRST / LAST MILE</b><small>Route from selected map endpoints through the directed pedestrian network to nearby GTFS platforms.</small></div>
+          <button type="button" onClick={connectWalkingEndpoints} disabled={!feed}><Footprints size={14} /> CONNECT MAP ENDPOINTS</button>
+          {walkConnection && <span><CheckCircle2 size={13} /> {walkConnection.originStopName} → {walkConnection.destinationStopName} · {(walkConnection.originWalkMeters + walkConnection.destinationWalkMeters).toFixed(0)} m walking</span>}
+          {walkError && <p role="alert">{walkError}</p>}
+        </div>}
         <div className="transit-query-grid">
           <TransitStopPicker label="FROM STOP" stops={feed.stops} value={originId} onChange={setOriginId} />
           <TransitStopPicker label="TO STOP" stops={feed.stops} value={destinationId} onChange={setDestinationId} />
@@ -461,14 +509,14 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
         </div>
         <p className="transit-clock-note">GTFS allows service times beyond 24:00. Enter 25:15 for 1:15 AM on the following civil day. The service date remains the day on which that service began.</p>
         {journeyError && <p className="transit-error" role="alert"><AlertTriangle size={14} /> {journeyError}</p>}
-        {journey && <JourneyResult journey={journey} feed={feed} exportReport={exportReport} />}
+        {journey && <JourneyResult journey={journey} feed={feed} walkConnection={walkConnection} exportReport={exportReport} />}
       </div>
 
       {feed.warnings.length > 0 && <details className="transit-warnings">
         <summary><AlertTriangle size={14} /> Import limitations & validation notes <b>{feed.warnings.length}</b></summary>
         <ul>{feed.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
       </details>}
-      <div className="transit-method-note"><b>MODEL CONTRACT</b><span>Static scheduled service only. NEXUS does not infer live vehicle positions, delays, occupancy, fare eligibility, wheelchair pathway continuity, or complete first/last-mile walking time from this feed. Trips listed in frequencies.txt are excluded rather than treated as fixed departures. Explicit transfers.txt rules are reported but not enforced; the chosen global transfer buffer is used instead.</span></div>
+      <div className="transit-method-note"><b>MODEL CONTRACT</b><span>Static timetable connections use the Connection Scan Algorithm. Frequency windows are expanded into representative departure runs; exact_times=0 is explicitly approximate. Transfer types 0–3 are applied with their stop/route/trip qualifiers; transfer types 4–5 (in-seat rules) remain unsupported. Optional first/last-mile connectors use the OSM directed pedestrian graph and straight-line platform snaps, not indoor station pathways. GTFS-Realtime is displayed in a separate monitor and has not yet altered the timetable route calculation.</span></div>
     </>}
   </section>;
 }
