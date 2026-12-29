@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, CloudSun, Database, Download, RefreshCw, ThermometerSun, Wind } from 'lucide-react';
+import type { GeoDataset } from '../geography/openstreetmap';
+import './research-data.css';
+
+interface Props { dataset: GeoDataset | null; }
+
+interface ProviderSeries {
+  time?: string[];
+  [key: string]: unknown;
+}
+interface ProviderCurrent { [key: string]: unknown; time?: string; }
+interface EnvironmentalResponse {
+  schema: string;
+  retrievedAt: string;
+  location: { requestedLatitude: number; requestedLongitude: number };
+  weather: null | {
+    source: string; sourceUrl: string; classification: string;
+    modelCoordinates?: { latitude?: number; longitude?: number };
+    timezone?: string; current?: ProviderCurrent | null; hourly?: ProviderSeries | null; units?: Record<string, string>;
+  };
+  airQuality: null | {
+    source: string; sourceUrl: string; classification: string; nominalResolution: string;
+    modelCoordinates?: { latitude?: number; longitude?: number };
+    timezone?: string; current?: ProviderCurrent | null; hourly?: ProviderSeries | null; units?: Record<string, string>;
+  };
+  partialFailures: string[];
+  limitations: string[];
+}
+
+interface SampleRecord {
+  metric: string;
+  value: number;
+  unit: string;
+  latitude: number;
+  longitude: number;
+  observedAt: string;
+  stationId: string;
+  qualityFlag: string;
+}
+interface SampleSummary { metric: string; unit: string; count: number; mean: number; min: number; max: number; }
+
+function parseCsv(input: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], field = '', quoted = false;
+  const text = input.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"' && field.length === 0) quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some((value) => value.trim())) rows.push(row);
+      row = [];
+    } else field += c;
+    if (rows.length > 250_000) throw new Error('Environmental sample file exceeds 250,000 rows.');
+  }
+  if (quoted) throw new Error('CSV contains an unterminated quoted field.');
+  row.push(field);
+  if (row.some((value) => value.trim())) rows.push(row);
+  return rows;
+}
+
+function parseSamples(input: string): SampleRecord[] {
+  const rows = parseCsv(input);
+  if (rows.length < 2) throw new Error('CSV must contain a header and at least one sample row.');
+  const headers = rows[0].map((v) => v.trim().toLowerCase().replace(/[ -]+/g, '_'));
+  const index = (...names: string[]) => headers.findIndex((h) => names.includes(h));
+  const metricIndex = index('metric', 'variable', 'indicator', 'parameter');
+  const valueIndex = index('value', 'measurement', 'reading', 'mean_value');
+  const unitIndex = index('unit', 'units');
+  const latIndex = index('latitude', 'lat');
+  const lonIndex = index('longitude', 'lon', 'lng');
+  if ([metricIndex, valueIndex, unitIndex, latIndex, lonIndex].some((v) => v < 0)) {
+    throw new Error('Required columns: metric, value, unit, latitude, longitude. Optional: observed_at, station_id, quality_flag.');
+  }
+  const timeIndex = index('observed_at', 'timestamp', 'time', 'date');
+  const stationIndex = index('station_id', 'station', 'site_id', 'sensor_id');
+  const qualityIndex = index('quality_flag', 'quality', 'status');
+  return rows.slice(1).map((cells, i) => {
+    const metric = (cells[metricIndex] ?? '').trim();
+    const unit = (cells[unitIndex] ?? '').trim();
+    const value = Number(cells[valueIndex]);
+    const latitude = Number(cells[latIndex]);
+    const longitude = Number(cells[lonIndex]);
+    if (!metric || !unit || !Number.isFinite(value) ||
+      !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+      throw new Error('Invalid metric, value, unit or WGS84 coordinates on CSV row ' + (i + 2) + '.');
+    }
+    return {
+      metric, value, unit, latitude, longitude,
+      observedAt: timeIndex >= 0 ? (cells[timeIndex] ?? '').trim() : '',
+      stationId: stationIndex >= 0 ? (cells[stationIndex] ?? '').trim() : '',
+      qualityFlag: qualityIndex >= 0 ? (cells[qualityIndex] ?? '').trim() : '',
+    };
+  });
+}
+
+function summarizeSamples(records: SampleRecord[]): SampleSummary[] {
+  const groups = new Map<string, SampleRecord[]>();
+  for (const record of records) {
+    const key = record.metric + '\u0000' + record.unit;
+    const group = groups.get(key) ?? [];
+    group.push(record);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((group) => ({
+    metric: group[0].metric, unit: group[0].unit, count: group.length,
+    mean: group.reduce((sum, item) => sum + item.value, 0) / group.length,
+    min: Math.min(...group.map((item) => item.value)),
+    max: Math.max(...group.map((item) => item.value)),
+  })).sort((a, b) => a.metric.localeCompare(b.metric));
+}
+
+function display(value: unknown, unit = ''): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) + unit : '—';
+}
+
+function downloadJson(name: string, value: unknown) {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url; anchor.download = name; anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+export function EnvironmentalObservatory({ dataset }: Props) {
+  const [response, setResponse] = useState<EnvironmentalResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [samples, setSamples] = useState<SampleRecord[]>([]);
+  const [sampleSource, setSampleSource] = useState('');
+  const [sampleUrl, setSampleUrl] = useState('');
+  const [sampleLicence, setSampleLicence] = useState('');
+  const [sampleDate, setSampleDate] = useState('');
+  const [sampleError, setSampleError] = useState('');
+
+  const summaries = useMemo(() => summarizeSamples(samples), [samples]);
+
+  const refresh = useCallback(async () => {
+    if (!dataset || busy) return;
+    setBusy(true); setError('');
+    try {
+      const params = new URLSearchParams({ lat: String(dataset.center.lat), lon: String(dataset.center.lon) });
+      const result = await fetch('/api/environment/observations?' + params.toString(), { headers: { Accept: 'application/json' } });
+      const payload = await result.json() as EnvironmentalResponse & { error?: string };
+      if (!result.ok) throw new Error(payload.error || 'Environmental data request failed.');
+      setResponse(payload);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not retrieve environmental data.');
+    } finally { setBusy(false); }
+  }, [dataset, busy]);
+
+  useEffect(() => {
+    setResponse(null); setError('');
+  }, [dataset?.center.lat, dataset?.center.lon]);
+
+  const importSamples = async (file?: File) => {
+    if (!file) return;
+    setSampleError('');
+    try {
+      const records = parseSamples(await file.text());
+      setSamples(records);
+      setSampleSource(file.name);
+    } catch (cause) {
+      setSamples([]);
+      setSampleError(cause instanceof Error ? cause.message : 'Could not parse environmental measurements.');
+    }
+  };
+
+  const weather = response?.weather?.current ?? null;
+  const air = response?.airQuality?.current ?? null;
+
+  return <section className="research-data-panel">
+    <div className="research-data-heading">
+      <span className="research-data-icon"><CloudSun size={17} /></span>
+      <div><span>FIELD DATA / 01</span><h3>Environmental observatory</h3><p>Model-grid conditions plus independent measurement imports.</p></div>
+      <button className="research-data-action" disabled={!dataset || busy} onClick={() => void refresh()}><RefreshCw size={13} className={busy ? 'research-spin' : ''} /> {busy ? 'FETCHING' : response ? 'REFRESH' : 'LOAD DATA'}</button>
+    </div>
+    {!dataset ? <p className="research-data-empty">Load a real neighbourhood to retrieve location-specific environmental data.</p> : <>
+      <div className="research-data-location">{dataset.place} · CENTROID {dataset.center.lat.toFixed(4)}, {dataset.center.lon.toFixed(4)}</div>
+      {error && <p className="research-data-error" role="alert">{error}</p>}
+      {response && <>
+        <div className="research-data-grid">
+          <div className="research-data-metric"><span><ThermometerSun size={13} /> AIR TEMPERATURE</span><b>{display(weather?.temperature_2m, ' °C')}</b><small>2 m above ground</small></div>
+          <div className="research-data-metric"><span><Activity size={13} /> FEELS LIKE</span><b>{display(weather?.apparent_temperature, ' °C')}</b><small>Model apparent temperature</small></div>
+          <div className="research-data-metric"><span><Wind size={13} /> RELATIVE HUMIDITY</span><b>{display(weather?.relative_humidity_2m, '%')}</b><small>{display(weather?.wind_speed_10m, ' km/h')} wind</small></div>
+          <div className="research-data-metric"><span><Activity size={13} /> PM2.5</span><b>{display(air?.pm2_5, ' μg/m³')}</b><small>Gridded atmospheric model</small></div>
+          <div className="research-data-metric"><span><Activity size={13} /> PM10</span><b>{display(air?.pm10, ' μg/m³')}</b><small>Gridded atmospheric model</small></div>
+          <div className="research-data-metric"><span><Activity size={13} /> EUROPEAN AQI</span><b>{display(air?.european_aqi)}</b><small>Index is not a concentration</small></div>
+        </div>
+        <div className="research-data-provenance">
+          <span>RETRIEVED {new Date(response.retrievedAt).toLocaleString()}</span>
+          <span>WEATHER: {response.weather?.modelCoordinates ? response.weather.modelCoordinates.latitude?.toFixed(3) + ', ' + response.weather.modelCoordinates.longitude?.toFixed(3) : 'UNAVAILABLE'}</span>
+          <span>AIR: {response.airQuality?.nominalResolution ?? 'UNAVAILABLE'}</span>
+        </div>
+        {response.partialFailures.map((item) => <p className="research-data-caveat" key={item}>{item}</p>)}
+        <div className="research-data-actions">
+          <button onClick={() => downloadJson('nexus-environmental-model-data.json', response)}><Download size={13} /> EXPORT PROVIDER RESPONSE</button>
+          <a href="https://open-meteo.com/en/docs" target="_blank" rel="noreferrer">WEATHER SOURCE ↗</a>
+          <a href="https://open-meteo.com/en/docs/air-quality-api" target="_blank" rel="noreferrer">AIR QUALITY SOURCE ↗</a>
+        </div>
+        <p className="research-data-caveat">Important: weather is gridded numerical-model output; CAMS air quality is a gridded atmospheric-composition estimate (approximately 11 km Europe / 45 km global). Neither should be called a street sensor reading. These endpoints do not measure surface heat-island temperature or tree-canopy percentage.</p>
+      </>}
+    </>}
+    <div className="research-data-divider" />
+    <div className="research-data-subheading"><Database size={15} /><div><b>Independent environmental measurements</b><small>CSV POINT SAMPLES · HEAT · CANOPY · POLLUTION · WEATHER</small></div></div>
+    <p className="research-data-description">Import municipal or scientific point samples, including raster-to-point exports. Each row must contain metric, value, unit, latitude and longitude. Optional timestamp, station and quality fields are retained.</p>
+    <label className="research-data-upload">IMPORT MEASUREMENT CSV<input type="file" accept=".csv,text/csv" onChange={(event) => { void importSamples(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
+    {sampleError && <p className="research-data-error" role="alert">{sampleError}</p>}
+    {samples.length > 0 && <>
+      <div className="research-data-source-meta">
+        <label>SOURCE NAME<input value={sampleSource} onChange={(event) => setSampleSource(event.target.value)} /></label>
+        <label>DATASET URL<input value={sampleUrl} onChange={(event) => setSampleUrl(event.target.value)} placeholder="https://…" /></label>
+        <label>LICENCE<input value={sampleLicence} onChange={(event) => setSampleLicence(event.target.value)} placeholder="Dataset licence" /></label>
+        <label>AS-OF DATE<input type="date" value={sampleDate} onChange={(event) => setSampleDate(event.target.value)} /></label>
+      </div>
+      <div className="research-data-sample-summary">{summaries.map((item) => <div key={item.metric + item.unit}><b>{item.metric}</b><strong>{item.mean.toFixed(2)} <small>{item.unit}</small></strong><span>{item.count.toLocaleString()} samples · {item.min.toFixed(1)}–{item.max.toFixed(1)}</span></div>)}</div>
+      <div className="research-data-actions"><button onClick={() => downloadJson('nexus-environmental-samples.json', {
+        schema: 'nexus-observed-environmental-samples/1.0', source: { name: sampleSource, url: sampleUrl, licence: sampleLicence, asOfDate: sampleDate, importedAt: new Date().toISOString() },
+        records: samples, summary: summaries, note: 'These records are user-imported source data. NEXUS validates coordinate/value structure but does not independently certify the source measurement method or quality.',
+      })}><Download size={13} /> EXPORT MEASUREMENT RECORD</button></div>
+    </>}
+  </section>;
+}
