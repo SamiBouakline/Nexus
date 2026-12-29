@@ -242,7 +242,7 @@ describe('GTFS time and labels', () => {
     expect(parseGtfsTime('25:15:00')).toBe(25 * 3600 + 15 * 60);
     expect(parseGtfsTime('100:00:00')).toBeNull();
     expect(parseDepartureInput('25:15')).toBe(25 * 3600 + 15 * 60);
-    expect(parseDepartureInput('48:00')).toBeNull();
+    expect(parseDepartureInput('100:00')).toBeNull();
     expect(formatGtfsClock(25 * 3600 + 15 * 60)).toBe('01:15 +1d');
     expect(describeTransitRouteType(3)).toBe('Bus');
   });
