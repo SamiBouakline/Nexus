@@ -54,10 +54,11 @@ export async function createWorkspacePackage(project: WorkspaceProject): Promise
   if (!isWorkspaceProject(project)) throw new Error('The current workspace is incomplete and cannot be exported.');
   const archive: Omit<WorkspaceArchive, 'checksum'> = { schema: SCHEMA, exportedAt: new Date().toISOString(), project };
   const payload = payloadFor(archive);
-  if (new TextEncoder().encode(payload).byteLength > MAX_PACKAGE_BYTES) {
+  const output = JSON.stringify({ ...archive, checksum: await sha256(payload) }, null, 2);
+  if (new TextEncoder().encode(output).byteLength > MAX_PACKAGE_BYTES) {
     throw new Error('This workspace exceeds the 100 MB portable package limit. Remove unusually large imported datasets before exporting.');
   }
-  return JSON.stringify({ ...archive, checksum: await sha256(payload) }, null, 2);
+  return output;
 }
 
 /** Validates package schema and integrity before returning a workspace for import. */
