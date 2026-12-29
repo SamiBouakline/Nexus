@@ -3,6 +3,7 @@ import type { GtfsImportMetadata, TransitFeed, TransitJourney } from '../geograp
 
 type RequestMessage =
   | { type: 'parse-gtfs'; buffer: ArrayBuffer; metadata: GtfsImportMetadata }
+  | { type: 'hydrate-feed'; feed: TransitFeed }
   | {
       type: 'find-journey';
       originStopId: string;
@@ -14,6 +15,7 @@ type RequestMessage =
 
 type ResponseMessage =
   | { type: 'parsed'; feed: TransitFeed }
+  | { type: 'hydrated' }
   | { type: 'journey'; journey: TransitJourney | null }
   | { type: 'error'; operation: 'parse' | 'journey'; message: string };
 
@@ -26,6 +28,12 @@ let activeFeed: TransitFeed | null = null;
 
 workerScope.onmessage = async (event) => {
   const message = event.data;
+  if (message.type === 'hydrate-feed') {
+    activeFeed = message.feed;
+    workerScope.postMessage({ type: 'hydrated' });
+    return;
+  }
+
   if (message.type === 'parse-gtfs') {
     try {
       activeFeed = await importGtfsZip(message.buffer, message.metadata);
