@@ -779,6 +779,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       dataset={dataset}
       feed={transitFeed}
       experimentResults={experimentResults}
+      experimentSettings={{ replicates, horizon }}
     />
     <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
   </section>;
