@@ -22,7 +22,7 @@ export function RealtimeTransitMonitor({ feed }: Props) {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!feed || busy) return;
+    if (!feed) return;
     setBusy(true); setError('');
     try {
       const response = await fetch('/api/transit/realtime', { headers: { Accept: 'application/json' }, cache: 'no-store' });
@@ -31,7 +31,7 @@ export function RealtimeTransitMonitor({ feed }: Props) {
       setPayload(result);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not retrieve the realtime feed.'); }
     finally { setBusy(false); }
-  }, [feed, busy]);
+  }, [feed]);
 
   useEffect(() => {
     setPayload(null); setError('');
