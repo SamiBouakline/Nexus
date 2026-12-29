@@ -8,6 +8,7 @@ import type { SpatialEnvironmentView, SpatialLayerId } from '../geography/spatia
 import { fetchCityDataset, nearestStreetNode, representativePoint, shortestStreetRoute } from '../geography/openstreetmap';
 import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
 import type { TransitFeed } from '../geography/gtfs';
+import type { EnvironmentalSourceProvenance } from '../research/provenance';
 import { ACCESSIBILITY_CATEGORIES } from '../geography/accessibility';
 import { AMENITY_CATEGORIES, AMENITY_STYLE, auditMapDataQuality, classifyAmenity } from '../geography/amenity-taxonomy';
 import type { AmenityCategory } from '../geography/amenity-taxonomy';
@@ -295,6 +296,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
   const [placeQuery, setPlaceQuery] = useState('Toronto, Canada');
   const [dataset, setDataset] = useState<GeoDataset | null>(null);
   const [transitFeed, setTransitFeed] = useState<TransitFeed | null>(null);
+  const [environmentalSources, setEnvironmentalSources] = useState<EnvironmentalSourceProvenance[]>([]);
   const dataQuality = useMemo(() => dataset ? auditMapDataQuality(dataset) : null, [dataset]);
   const [loadingMap, setLoadingMap] = useState(false);
   const [mapProgress, setMapProgress] = useState('');
@@ -772,7 +774,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       walkDestinationNodeId={destination}
     />
     <RealtimeTransitMonitor feed={transitFeed} />
-    <EnvironmentalObservatory dataset={dataset} />
+    <EnvironmentalObservatory dataset={dataset} onSourcesChange={setEnvironmentalSources} />
     <ResearchBenchmarkSuite dataset={dataset} accessibility={accessibilityAnalysis} />
     <ResearchReproducibility
       state={state}
@@ -780,6 +782,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       feed={transitFeed}
       experimentResults={experimentResults}
       experimentSettings={{ replicates, horizon }}
+      environmentalSources={environmentalSources}
     />
     <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
   </section>;
