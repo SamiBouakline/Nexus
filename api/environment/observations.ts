@@ -1,8 +1,5 @@
 export const config = { maxDuration: 20 };
 
-type EnvLike = typeof globalThis & { process?: { env?: Record<string, string | undefined> } };
-const env = (globalThis as EnvLike).process?.env ?? {};
-
 function json(body: unknown, status = 200, cache = 'private, no-store') {
   return new Response(JSON.stringify(body), {
     status,
