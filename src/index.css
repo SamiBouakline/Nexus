@@ -1620,3 +1620,38 @@ html,body{background:#eeeae0;color:#202a27}body{background-image:radial-gradient
   .transit-processing {align-items:flex-start;flex-wrap:wrap}
   .transit-processing small {width:100%;margin-left:17px}
 }
+
+
+.transit-stop-picker { position:relative; z-index:2; }
+.transit-stop-picker:focus-within { z-index:8; }
+.transit-stop-options {
+  position:absolute;
+  top:calc(100% + 3px);
+  right:0;
+  left:0;
+  max-height:250px;
+  overflow:auto;
+  border:1px solid rgba(45,65,50,.2);
+  background:#fbfcf6;
+  box-shadow:0 12px 28px rgba(26,42,29,.16);
+}
+.transit-stop-options button {
+  display:flex;
+  width:100%;
+  min-height:36px;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:7px 9px;
+  border:0;
+  border-bottom:1px solid rgba(45,65,50,.08);
+  color:#405044;
+  background:transparent;
+  text-align:left;
+  cursor:pointer;
+}
+.transit-stop-options button:hover,.transit-stop-options button[aria-selected="true"] {background:#e7ecdf}
+.transit-stop-options button span {overflow:hidden;font:500 10px var(--display);text-overflow:ellipsis;white-space:nowrap}
+.transit-stop-options button small {flex:0 0 auto;color:#889283;font:7px var(--mono)}
+.transit-stop-options p {margin:0;padding:12px;color:#818a7e;font:9px var(--mono)}
+.transit-stop-picker input {cursor:text}
