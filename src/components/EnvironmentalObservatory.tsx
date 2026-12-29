@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, CloudSun, Database, Download, RefreshCw, ThermometerSun, Wind, Trees } from 'lucide-react';
 import type { GeoDataset } from '../geography/openstreetmap';
 import { boundsIntersectToronto } from '../geography/reference-sources';
+import type { EnvironmentalSourceProvenance } from '../research/provenance';
 import './research-data.css';
 
-interface Props { dataset: GeoDataset | null; }
+interface Props { dataset: GeoDataset | null; onSourcesChange?: (sources: EnvironmentalSourceProvenance[]) => void; }
 
 interface ProviderSeries {
   time?: string[];
@@ -153,7 +154,7 @@ function downloadJson(name: string, value: unknown) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
-export function EnvironmentalObservatory({ dataset }: Props) {
+export function EnvironmentalObservatory({ dataset, onSourcesChange }: Props) {
   const [response, setResponse] = useState<EnvironmentalResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [canopy, setCanopy] = useState<CanopyResponse | null>(null);
@@ -162,6 +163,7 @@ export function EnvironmentalObservatory({ dataset }: Props) {
   const [error, setError] = useState('');
   const [samples, setSamples] = useState<SampleRecord[]>([]);
   const [sampleSource, setSampleSource] = useState('');
+  const [sampleSha256, setSampleSha256] = useState('');
   const [sampleUrl, setSampleUrl] = useState('');
   const [sampleLicence, setSampleLicence] = useState('');
   const [sampleDate, setSampleDate] = useState('');
@@ -172,6 +174,58 @@ export function EnvironmentalObservatory({ dataset }: Props) {
     sample.longitude >= dataset.bounds.west && sample.longitude <= dataset.bounds.east,
   ) : samples, [samples, dataset]);
   const summaries = useMemo(() => summarizeSamples(inAreaSamples), [inAreaSamples]);
+
+  useEffect(() => {
+    let active = true;
+    const fingerprint = async (value: unknown) => {
+      if (!globalThis.crypto?.subtle) return 'unavailable';
+      const bytes = new TextEncoder().encode(JSON.stringify(value));
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+      return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    };
+    const publish = async () => {
+      const sources: EnvironmentalSourceProvenance[] = [];
+      if (response) {
+        sources.push({
+          name: 'Open-Meteo Forecast + CAMS Air Quality',
+          sourceUrl: 'https://open-meteo.com/en/docs',
+          licence: 'CC BY 4.0 (attribute Open-Meteo and upstream data providers)',
+          asOfDate: response.retrievedAt.slice(0, 10),
+          retrievedAt: response.retrievedAt,
+          sha256: await fingerprint(response),
+          recordCount: 1,
+          metrics: ['temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'wind_speed_10m', 'pm2_5', 'pm10', 'european_aqi'],
+        });
+      }
+      if (canopy) {
+        sources.push({
+          name: canopy.source.name,
+          sourceUrl: canopy.source.sourceUrl,
+          licence: canopy.source.licence,
+          asOfDate: canopy.source.sourceLastRefreshed,
+          retrievedAt: canopy.retrievedAt,
+          sha256: await fingerprint(canopy),
+          recordCount: canopy.featureCount,
+          metrics: ['mapped_treed_area_m2', 'mapped_treed_footprint_fraction_percent'],
+        });
+      }
+      if (samples.length) {
+        sources.push({
+          name: sampleSource || 'Imported environmental measurement CSV',
+          sourceUrl: sampleUrl,
+          licence: sampleLicence,
+          asOfDate: sampleDate,
+          retrievedAt: new Date().toISOString(),
+          sha256: sampleSha256 || await fingerprint(samples),
+          recordCount: samples.length,
+          metrics: [...new Set(samples.map((sample) => sample.metric))].sort(),
+        });
+      }
+      if (active) onSourcesChange?.(sources);
+    };
+    void publish();
+    return () => { active = false; };
+  }, [response, canopy, samples, sampleSource, sampleUrl, sampleLicence, sampleDate, sampleSha256, onSourcesChange]);
 
   const refresh = useCallback(async () => {
     if (!dataset || busy) return;
@@ -220,11 +274,18 @@ export function EnvironmentalObservatory({ dataset }: Props) {
     if (!file) return;
     setSampleError('');
     try {
-      const records = parseSamples(await file.text());
+      if (file.size > 25 * 1024 * 1024) throw new Error('Environmental CSV exceeds the 25 MB import limit.');
+      const buffer = await file.arrayBuffer();
+      const records = parseSamples(new TextDecoder().decode(buffer));
+      if (!globalThis.crypto?.subtle) throw new Error('SHA-256 is unavailable; the source cannot be fingerprinted for provenance.');
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', buffer);
+      const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
       setSamples(records);
       setSampleSource(file.name);
+      setSampleSha256(hash);
     } catch (cause) {
       setSamples([]);
+      setSampleSha256('');
       setSampleError(cause instanceof Error ? cause.message : 'Could not parse environmental measurements.');
     }
   };
