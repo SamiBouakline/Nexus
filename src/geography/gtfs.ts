@@ -172,11 +172,6 @@ function csvRows(source: string, fileName: string): CsvRow[] {
   });
 }
 
-function requiredField(row: CsvRow, field: string, file: string, rowNumber: number): string {
-  const value = row[field]?.trim();
-  if (!value) throw new Error(file + ' row ' + rowNumber + ' is missing ' + field + '.');
-  return value;
-}
 
 function numeric(value: string | undefined): number | null {
   if (value === undefined || value.trim() === '') return null;
@@ -265,7 +260,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
 
   const stops = new Map<string, TransitStop>();
   let invalidStopRows = 0;
-  stopRows.forEach((row, index) => {
+  stopRows.forEach((row) => {
     const id = row.stop_id;
     const name = row.stop_name;
     const lat = numeric(row.stop_lat);
