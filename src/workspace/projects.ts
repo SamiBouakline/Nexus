@@ -1,5 +1,6 @@
 import type { CityState, ScenarioResult } from '../simulation/types';
 import type { GeoDataset } from '../geography/openstreetmap';
+import type { TransitFeed } from '../geography/gtfs';
 
 export interface WorkspaceProject {
   id: string;
@@ -8,6 +9,8 @@ export interface WorkspaceProject {
   state: CityState;
   dataset: GeoDataset | null;
   experiments: ScenarioResult[] | null;
+  /** Imported static GTFS feed; kept optional for backward compatibility with v1 workspaces. */
+  transitFeed?: TransitFeed | null;
 }
 
 const DATABASE = 'nexus-workspace';
