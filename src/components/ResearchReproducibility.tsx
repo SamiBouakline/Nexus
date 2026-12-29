@@ -3,7 +3,7 @@ import { ArrowDownToLine, GitCompareArrows, History, Fingerprint, ShieldCheck } 
 import type { CityState, ScenarioResult } from '../simulation/types';
 import type { GeoDataset } from '../geography/openstreetmap';
 import type { TransitFeed } from '../geography/gtfs';
-import { createProvenanceManifest, NEXUS_MODEL_VERSION, type ProvenanceManifest } from '../research/provenance';
+import { createProvenanceManifest, NEXUS_MODEL_VERSION, type EnvironmentalSourceProvenance, type ProvenanceManifest } from '../research/provenance';
 import './research-data.css';
 
 interface Props {
@@ -12,6 +12,7 @@ interface Props {
   feed: TransitFeed | null;
   experimentResults: ScenarioResult[] | null;
   experimentSettings: { replicates: number; horizon: number };
+  environmentalSources: EnvironmentalSourceProvenance[];
 }
 
 const STORAGE_KEY = 'nexus.research-run-ledger.v1';
@@ -21,7 +22,7 @@ function download(name: string, value: unknown) {
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 }
 
-export function ResearchReproducibility({ state, dataset, feed, experimentResults, experimentSettings }: Props) {
+export function ResearchReproducibility({ state, dataset, feed, experimentResults, experimentSettings, environmentalSources }: Props) {
   const [runs, setRuns] = useState<ProvenanceManifest[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -43,7 +44,7 @@ export function ResearchReproducibility({ state, dataset, feed, experimentResult
   const capture = async () => {
     setBusy(true); setError('');
     try {
-      const manifest = await createProvenanceManifest({ state, dataset, feed, experimentResults, experimentSettings });
+      const manifest = await createProvenanceManifest({ state, dataset, feed, experimentResults, experimentSettings, environmentalSources });
       setRuns((old) => [manifest, ...old.filter((item) => item.id !== manifest.id)].slice(0, 30));
       setLeftId(manifest.id);
       if (runs[0]) setRightId(runs[0].id);
@@ -72,7 +73,7 @@ export function ResearchReproducibility({ state, dataset, feed, experimentResult
     <div className="research-data-facts">
       <span><b>MODEL</b> {NEXUS_MODEL_VERSION}</span><span><b>STUDY AREA</b> {dataset?.place ?? 'No imported geography'}</span>
       <span><b>GTFS</b> {feed ? feed.metadata.sha256.slice(0, 12) : 'NOT LOADED'}</span>
-      <span><b>EXPERIMENTS</b> {experimentResults?.length ?? 0} result sets</span>
+      <span><b>EXPERIMENTS</b> {experimentResults?.length ?? 0} result sets</span><span><b>ENVIRONMENT SOURCES</b> {environmentalSources.length}</span>
     </div>
     {error && <p className="research-data-error" role="alert">{error}</p>}
     <div className="research-data-ledger">
