@@ -243,7 +243,7 @@ describe('scheduled connection scan', () => {
     expect(() => findScheduledJourney(feed, 'A', 'D', '2026-12-29', '08:30', 3)).toThrow(/no calendar service is active/i);
     expect(() => findScheduledJourney(feed, 'A', 'A', '2026-12-28', '08:30')).toThrow(/different stops/i);
     expect(() => findScheduledJourney(feed, 'A', 'D', '2026-02-30', '08:30')).toThrow(/valid service date/i);
-    expect(() => findScheduledJourney(feed, 'A', 'D', '2026-12-28', '48:30')).toThrow(/valid GTFS service time/i);
+    expect(() => findScheduledJourney(feed, 'A', 'D', '2026-12-28', '100:30')).toThrow(/valid GTFS service time/i);
   });
 });
 
