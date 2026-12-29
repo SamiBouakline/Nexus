@@ -3,6 +3,7 @@ import {
   describeTransitRouteType,
   findScheduledJourney,
   formatGtfsClock,
+  importGtfsZip,
   parseDepartureInput,
   parseGtfsTextFiles,
   parseGtfsTime,
@@ -62,6 +63,75 @@ const files = {
   ].join('\n'),
 };
 
+
+function storedZip(entries: Record<string, string>): ArrayBuffer {
+  const encoder = new TextEncoder();
+  const crcTable = new Uint32Array(256);
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) value = (value & 1) ? (0xedb88320 ^ (value >>> 1)) : (value >>> 1);
+    crcTable[index] = value >>> 0;
+  }
+  const checksum = (bytes: Uint8Array) => {
+    let crc = 0xffffffff;
+    for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let localOffset = 0;
+  let centralSize = 0;
+  const entriesArray = Object.entries(entries);
+  for (const [name, value] of entriesArray) {
+    const nameBytes = encoder.encode(name);
+    const data = encoder.encode(value);
+    const crc = checksum(data);
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(4, 20, true);
+    localView.setUint16(8, 0, true);
+    localView.setUint32(14, crc, true);
+    localView.setUint32(18, data.length, true);
+    localView.setUint32(22, data.length, true);
+    localView.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint16(4, 20, true);
+    centralView.setUint16(6, 20, true);
+    centralView.setUint16(10, 0, true);
+    centralView.setUint32(16, crc, true);
+    centralView.setUint32(20, data.length, true);
+    centralView.setUint32(24, data.length, true);
+    centralView.setUint16(28, nameBytes.length, true);
+    centralView.setUint32(42, localOffset, true);
+    central.set(nameBytes, 46);
+    centralParts.push(central);
+    localOffset += local.length;
+    centralSize += central.length;
+  }
+  const directoryOffset = localOffset;
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  endView.setUint32(0, 0x06054b50, true);
+  endView.setUint16(8, entriesArray.length, true);
+  endView.setUint16(10, entriesArray.length, true);
+  endView.setUint32(12, centralSize, true);
+  endView.setUint32(16, directoryOffset, true);
+  const result = new Uint8Array(directoryOffset + centralSize + end.length);
+  let offset = 0;
+  for (const part of [...localParts, ...centralParts, end]) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result.buffer;
+}
+
 async function makeFeed() {
   return parseGtfsTextFiles(files, {
     fileName: 'test-gtfs.zip',
@@ -82,6 +152,29 @@ describe('GTFS schedule ingestion', () => {
     expect(feed.connections).toHaveLength(5);
     expect(feed.shapes).toHaveLength(1);
     expect(feed.counts.connections).toBe(5);
+  });
+
+  it('extracts recognised tables from ZIP archives and verifies entry checksums', async () => {
+    const minimal = {
+      'agency.txt': files['agency.txt'],
+      'stops.txt': files['stops.txt'],
+      'routes.txt': files['routes.txt'],
+      'trips.txt': files['trips.txt'],
+      'stop_times.txt': files['stop_times.txt'],
+      'calendar.txt': files['calendar.txt'],
+      'calendar_dates.txt': files['calendar_dates.txt'],
+    };
+    const archive = storedZip(minimal);
+    const feed = await importGtfsZip(archive, { fileName: 'stored-gtfs.zip' });
+    expect(feed.counts.connections).toBe(5);
+    const corrupted = archive.slice(0);
+    new Uint8Array(corrupted)[45] ^= 0x01;
+    await expect(importGtfsZip(corrupted, { fileName: 'corrupt-gtfs.zip' })).rejects.toThrow(/integrity check failed/i);
+  });
+
+  it('rejects malformed ZIP uploads', async () => {
+    await expect(importGtfsZip(new Uint8Array([1, 2, 3, 4]).buffer, { fileName: 'not-a-zip.zip' }))
+      .rejects.toThrow(/not a readable ZIP/i);
   });
 
   it('requires the essential static schedule tables and a service calendar', async () => {
