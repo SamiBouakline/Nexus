@@ -10,16 +10,25 @@ export async function POST(request: Request): Promise<Response> {
     const pool = databasePool();
     const lockToken = randomUUID();
     const result = await pool.query(
-      `WITH candidate AS (
+      `WITH expired AS (
+         UPDATE nexus_research_jobs
+         SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'queued' END,
+             error = CASE WHEN attempts >= 5 THEN 'Worker lease expired after the retry limit.' ELSE error END,
+             finished_at = CASE WHEN attempts >= 5 THEN now() ELSE finished_at END,
+             lock_token = NULL, lock_expires_at = NULL, claimed_at = NULL,
+             available_at = now(), updated_at = now()
+         WHERE status = 'running' AND lock_expires_at < now()
+         RETURNING id
+       ), candidate AS (
          SELECT id FROM nexus_research_jobs
-         WHERE status = 'queued' AND available_at <= now()
+         WHERE status = 'queued' AND available_at <= now() AND attempts < 5
          ORDER BY priority DESC, created_at ASC
          FOR UPDATE SKIP LOCKED LIMIT 1
        )
        UPDATE nexus_research_jobs AS job
        SET status = 'running', started_at = COALESCE(job.started_at, now()),
            claimed_at = now(), lock_expires_at = now() + interval '5 minutes',
-           lock_token = $1, attempts = job.attempts + 1, updated_at = now()
+           lock_token = $1::uuid, attempts = job.attempts + 1, updated_at = now()
        FROM candidate
        WHERE job.id = candidate.id
        RETURNING job.id, job.job_type, job.payload, job.attempts, job.lock_token, job.lock_expires_at`,
