@@ -32,18 +32,73 @@ function downloadJson(name: string, payload: unknown) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
+function TransitStopPicker({ label, stops, value, onChange }: {
+  label: string;
+  stops: TransitFeed['stops'];
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const selected = stops.find((stop) => stop.id === value);
+  const options = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase();
+    const matches = [];
+    for (const stop of stops) {
+      if (!term || stop.name.toLocaleLowerCase().includes(term) || stop.id.toLocaleLowerCase().includes(term)) {
+        matches.push(stop);
+        if (matches.length >= 30) break;
+      }
+    }
+    return matches;
+  }, [stops, query]);
+
+  return <label className="transit-stop-picker">{label}
+    <input
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={open}
+      aria-label={label}
+      value={open ? query : selected ? selected.name + ' · ' + selected.id : ''}
+      placeholder="Search stop name or ID…"
+      onFocus={() => { setQuery(''); setOpen(true); }}
+      onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') { setOpen(false); setQuery(''); }
+        if (event.key === 'Enter' && options[0]) {
+          event.preventDefault();
+          onChange(options[0].id);
+          setOpen(false);
+          setQuery('');
+        }
+      }}
+    />
+    {open && <div className="transit-stop-options" role="listbox" aria-label={label + ' matches'}>
+      {options.length ? options.map((stop) => <button type="button" role="option" aria-selected={stop.id === value}
+        key={stop.id} onMouseDown={(event) => event.preventDefault()}
+        onClick={() => { onChange(stop.id); setOpen(false); setQuery(''); }}>
+        <span>{stop.name}</span><small>{stop.id}</small>
+      </button>) : <p>No matching stops. Try a shorter search.</p>}
+    </div>}
+  </label>;
+}
+
 function TransitNetworkPreview({ feed, originId, destinationId }: {
   feed: TransitFeed; originId: string; destinationId: string;
 }) {
   const bounds = useMemo(() => {
-    const points = feed.stops.map((stop) => [stop.lon, stop.lat] as [number, number]);
-    if (!points.length) return { west: -1, east: 1, south: -1, north: 1 };
-    return {
-      west: Math.min(...points.map((point) => point[0])),
-      east: Math.max(...points.map((point) => point[0])),
-      south: Math.min(...points.map((point) => point[1])),
-      north: Math.max(...points.map((point) => point[1])),
-    };
+    if (!feed.stops.length) return { west: -1, east: 1, south: -1, north: 1 };
+    let west = Infinity;
+    let east = -Infinity;
+    let south = Infinity;
+    let north = -Infinity;
+    for (const stop of feed.stops) {
+      west = Math.min(west, stop.lon);
+      east = Math.max(east, stop.lon);
+      south = Math.min(south, stop.lat);
+      north = Math.max(north, stop.lat);
+    }
+    return { west, east, south, north };
   }, [feed]);
   const project = (lon: number, lat: number) => ({
     x: 34 + ((lon - bounds.west) / Math.max(0.0001, bounds.east - bounds.west)) * 832,
@@ -175,7 +230,11 @@ export function TransitResearchLab({ dataset }: Props) {
   const stopsInStudyArea = useMemo(() => {
     if (!feed || !dataset) return null;
     const { west, east, north, south } = dataset.bounds;
-    return feed.stops.filter((stop) => stop.lon >= west && stop.lon <= east && stop.lat >= south && stop.lat <= north).length;
+    let count = 0;
+    for (const stop of feed.stops) {
+      if (stop.lon >= west && stop.lon <= east && stop.lat >= south && stop.lat <= north) count += 1;
+    }
+    return count;
   }, [feed, dataset]);
 
   const importFeed = async (file: File) => {
@@ -346,12 +405,8 @@ export function TransitResearchLab({ dataset }: Props) {
       <div className="transit-planner-panel">
         <div className="transit-planner-title"><span className="transit-overline">03 / SCHEDULE QUERY</span><b>Find a departure.</b><small>Earliest arrival · fixed service date · feed-local service-day clock</small></div>
         <div className="transit-query-grid">
-          <label>FROM STOP <select value={originId} onChange={(event) => setOriginId(event.target.value)}>
-            {feed.stops.map((stop) => <option key={stop.id} value={stop.id}>{stop.name} · {stop.id}</option>)}
-          </select></label>
-          <label>TO STOP <select value={destinationId} onChange={(event) => setDestinationId(event.target.value)}>
-            {feed.stops.map((stop) => <option key={stop.id} value={stop.id}>{stop.name} · {stop.id}</option>)}
-          </select></label>
+          <TransitStopPicker label="FROM STOP" stops={feed.stops} value={originId} onChange={setOriginId} />
+          <TransitStopPicker label="TO STOP" stops={feed.stops} value={destinationId} onChange={setDestinationId} />
           <label>SERVICE DATE <input type="date" value={serviceDate} onChange={(event) => setServiceDate(event.target.value)} /></label>
           <label>DEPART NO EARLIER THAN <input value={departureTime} onChange={(event) => setDepartureTime(event.target.value)} placeholder="08:30" /></label>
           <label>TRANSFER BUFFER <select value={transferBuffer} onChange={(event) => setTransferBuffer(Number(event.target.value))}>
