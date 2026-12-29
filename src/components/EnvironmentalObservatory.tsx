@@ -110,12 +110,19 @@ function summarizeSamples(records: SampleRecord[]): SampleSummary[] {
     group.push(record);
     groups.set(key, group);
   }
-  return [...groups.values()].map((group) => ({
-    metric: group[0].metric, unit: group[0].unit, count: group.length,
-    mean: group.reduce((sum, item) => sum + item.value, 0) / group.length,
-    min: Math.min(...group.map((item) => item.value)),
-    max: Math.max(...group.map((item) => item.value)),
-  })).sort((a, b) => a.metric.localeCompare(b.metric));
+  return [...groups.values()].map((group) => {
+    const aggregate = group.reduce((summary, item) => ({
+      sum: summary.sum + item.value,
+      min: Math.min(summary.min, item.value),
+      max: Math.max(summary.max, item.value),
+    }), { sum: 0, min: Infinity, max: -Infinity });
+    return {
+      metric: group[0].metric, unit: group[0].unit, count: group.length,
+      mean: aggregate.sum / group.length,
+      min: aggregate.min,
+      max: aggregate.max,
+    };
+  }).sort((a, b) => a.metric.localeCompare(b.metric));
 }
 
 function display(value: unknown, unit = ''): string {
