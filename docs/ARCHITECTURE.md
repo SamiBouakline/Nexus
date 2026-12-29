@@ -66,3 +66,10 @@ src/research/urban-experiment.ts precomputes deterministic sampling weights from
 ## Portable workspace packages
 
 src/workspace/package.ts creates and validates the versioned .nexus.json package format. A SHA-256 checksum detects content changes before a workspace is imported. The UI creates a new local project on import rather than overwriting an existing ID. IndexedDB remains the only configured workspace store; there is no shared database, identity provider or cloud sync service in this deployment. A cloud backend must add authentication, per-user authorization, private storage, retention controls and rate limits before public sharing should be enabled.
+
+
+## Scheduled transit subsystem
+
+src/geography/gtfs.ts owns GTFS archive validation, CSV table parsing, transit domain types, calendar activation and the earliest-arrival Connection Scan Algorithm. src/workers/gtfs.worker.ts owns the current session's imported feed and serves both parse and query messages, keeping ZIP decompression, table validation, and schedule scanning off the UI thread. src/components/TransitResearchLab.tsx records user-supplied provenance, presents network/coverage summaries, and exports an itinerary-level JSON audit record.
+
+The transit subsystem is deliberately separate from GeoDataset and from the synthetic Meridian engine. GTFS shapes/stops describe scheduled transit; the OSM graph describes mapped streets. No automatic merging or implied walking connection is performed. The UI only reports how many feed stops fall inside the current OSM extract bounding box, not how many are accessible on foot. The imported feed is session-scoped, not written to IndexedDB or included in .nexus.json packages yet.

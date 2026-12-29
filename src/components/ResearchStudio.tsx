@@ -7,6 +7,7 @@ import { buildSpatialEnvironment } from '../geography/spatial-environment';
 import type { SpatialEnvironmentView, SpatialLayerId } from '../geography/spatial-environment';
 import { fetchCityDataset, nearestStreetNode, representativePoint, shortestStreetRoute } from '../geography/openstreetmap';
 import type { GeoDataset, RouteMode } from '../geography/openstreetmap';
+import type { TransitFeed } from '../geography/gtfs';
 import { ACCESSIBILITY_CATEGORIES } from '../geography/accessibility';
 import { AMENITY_CATEGORIES, AMENITY_STYLE, auditMapDataQuality, classifyAmenity } from '../geography/amenity-taxonomy';
 import type { AmenityCategory } from '../geography/amenity-taxonomy';
@@ -16,6 +17,7 @@ import { createWorkspacePackage, readWorkspacePackage } from '../workspace/packa
 import type { WorkspaceProject } from '../workspace/projects';
 import { NetworkResearchLab } from './NetworkResearchLab';
 import { ValidationLaboratory } from './ValidationLaboratory';
+import { TransitResearchLab } from './TransitResearchLab';
 
 interface Props { state: CityState; onRestoreState: (state: CityState) => void; }
 
@@ -288,6 +290,7 @@ function CityMap({
 export function ResearchStudio({ state, onRestoreState }: Props) {
   const [placeQuery, setPlaceQuery] = useState('Toronto, Canada');
   const [dataset, setDataset] = useState<GeoDataset | null>(null);
+  const [transitFeed, setTransitFeed] = useState<TransitFeed | null>(null);
   const dataQuality = useMemo(() => dataset ? auditMapDataQuality(dataset) : null, [dataset]);
   const [loadingMap, setLoadingMap] = useState(false);
   const [mapProgress, setMapProgress] = useState('');
@@ -399,7 +402,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       const existing = projects.find((project) => project.name.toLowerCase() === name.toLowerCase());
       const project: WorkspaceProject = {
         id: existing?.id ?? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : 'project-' + Date.now()),
-        name, updatedAt: new Date().toISOString(), state, dataset, experiments: experimentResults,
+        name, updatedAt: new Date().toISOString(), state, dataset, experiments: experimentResults, transitFeed,
       };
       await saveProject(project);
       const items = await listProjects();
@@ -410,7 +413,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
   const loadProject = () => {
     const project = projects.find((item) => item.id === selectedProject);
     if (!project) return;
-    onRestoreState(project.state); setDataset(project.dataset); setExperimentResults(project.experiments);
+    onRestoreState(project.state); setDataset(project.dataset); setExperimentResults(project.experiments); setTransitFeed(project.transitFeed ?? null);
     setOrigin(null); setDestination(null); setSelectedAmenity(null); setMapZoom(1); setMapFocus(null); setProjectName(project.name);
     setNotice('Restored "' + project.name + '" from this browser.');
   };
@@ -433,6 +436,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
         state,
         dataset,
         experiments: experimentResults,
+        transitFeed,
       };
       const content = await createWorkspacePackage(project);
       downloadFile(name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.nexus.json', content, 'application/json');
@@ -462,6 +466,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
       onRestoreState(imported.state);
       setDataset(imported.dataset);
       setExperimentResults(imported.experiments);
+       setTransitFeed(imported.transitFeed ?? null);
       setOrigin(null); setDestination(null); setSelectedAmenity(null); setMapZoom(1); setMapFocus(null);
       setNotice('Imported and restored "' + imported.name + '". The original saved workspace was not overwritten.');
     } catch (error) {
@@ -755,6 +760,7 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     </div>
     <ValidationLaboratory dataset={dataset} accessibility={accessibilityAnalysis} />
     <NetworkResearchLab dataset={dataset} />
+    <TransitResearchLab dataset={dataset} feed={transitFeed} onFeedChange={setTransitFeed} />
     <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
   </section>;
 }
