@@ -77,3 +77,16 @@
 @keyframes research-spin{to{transform:rotate(360deg)}}
 @media(max-width:760px){.research-data-panel{padding:18px 15px}.research-data-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.research-data-source-meta,.research-data-benchmark-grid{grid-template-columns:1fr}.research-data-sample-summary{grid-template-columns:1fr 1fr}.research-data-diff{grid-template-columns:1fr 1fr}.research-data-heading{flex-wrap:wrap}.research-data-heading>div{flex-basis:calc(100% - 55px)}.research-data-action{margin-left:50px}}
 @media(max-width:480px){.research-data-grid{grid-template-columns:1fr 1fr}.research-data-sample-summary{grid-template-columns:1fr}.research-data-facts{gap:9px 14px}.research-data-compare{grid-template-columns:1fr}}
+
+.transit-walk-connector{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;margin:14px 0;padding:12px 14px;background:#e9ede4;border:1px solid rgba(43,77,55,.16)}
+.transit-walk-connector>div{display:flex;flex-direction:column;gap:4px}
+.transit-walk-connector b{font-size:9px;letter-spacing:1px;color:#456b4c}
+.transit-walk-connector small{max-width:620px;font-size:10px;line-height:1.5;color:#788376}
+.transit-walk-connector button{display:flex;align-items:center;gap:7px;padding:9px 11px;border:1px solid #43694b;background:#43694b;color:#f7f5ed;font-size:9px;letter-spacing:.6px;font-weight:800;cursor:pointer}
+.transit-walk-connector button:disabled{opacity:.45;cursor:not-allowed}
+.transit-walk-connector>span{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:10px;color:#426d4b}
+.transit-walk-connector>p{grid-column:1/-1;margin:0;color:#a3563d;font-size:10px;line-height:1.5}
+.transit-walk-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;padding:11px 12px;background:#edf0e7;border:1px solid rgba(43,77,55,.14)}
+.transit-walk-summary>span{display:flex;align-items:center;gap:6px;font-size:10px;color:#456b4c}
+.transit-walk-summary>small{grid-column:1/-1;font-size:9px;line-height:1.5;color:#7b8579}
+@media(max-width:620px){.transit-walk-connector{grid-template-columns:1fr}.transit-walk-connector button{justify-content:center}.transit-walk-summary{grid-template-columns:1fr}}
