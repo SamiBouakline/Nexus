@@ -82,4 +82,4 @@ A high precision, recall or F1 value means agreement with the selected reference
 
 ### Limitations to record
 
-The current planner does not expand frequencies.txt, apply transfers.txt, compute footpaths between nearby stops, enforce pathways or elevator availability, optimise fares, or consume GTFS-Realtime. The global transfer buffer is an analysis parameter, not a representation of each interchange. The feed is session-scoped and not currently stored in the local workspace package. These constraints must accompany any exported interpretation.
+The current planner does not expand frequencies.txt, apply transfers.txt, compute footpaths between nearby stops, enforce pathways or elevator availability, optimise fares, or consume GTFS-Realtime. The global transfer buffer is an analysis parameter, not a representation of each interchange. The parsed feed is saved as part of a local workspace and included in portable `.nexus.json` packages up to the 100 MB export/import limit. Preserve the original source ZIP separately for archival and source verification. These constraints must accompany any exported interpretation.
