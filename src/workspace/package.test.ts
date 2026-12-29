@@ -29,7 +29,7 @@ const transitFeed: NonNullable<WorkspaceProject['transitFeed']> = {
   warnings: [],
 };
 
-describe('portable workspace packages', () =>
+describe('portable workspace packages', () => {
   it('round-trips a project with schema and integrity metadata', async () => {
     const content = await createWorkspacePackage(project);
     const imported = await readWorkspacePackage(content);
