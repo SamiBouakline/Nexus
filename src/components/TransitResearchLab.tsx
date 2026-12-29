@@ -4,11 +4,12 @@ import type { GeoDataset } from '../geography/openstreetmap';
 import { describeTransitRouteType, formatGtfsClock } from '../geography/gtfs';
 import type { TransitFeed, TransitJourney } from '../geography/gtfs';
 
-interface Props { dataset: GeoDataset | null; }
+interface Props { dataset: GeoDataset | null; feed: TransitFeed | null; onFeedChange: (feed: TransitFeed | null) => void; }
 
 type WorkerReply =
   | { type: 'parsed'; feed: TransitFeed }
   | { type: 'journey'; journey: TransitJourney | null }
+  | { type: 'hydrated' }
   | { type: 'error'; operation: 'parse' | 'journey'; message: string };
 
 function localDateValue() {
@@ -186,8 +187,7 @@ function JourneyResult({ journey, feed, exportReport }: {
   </section>;
 }
 
-export function TransitResearchLab({ dataset }: Props) {
-  const [feed, setFeed] = useState<TransitFeed | null>(null);
+export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
@@ -201,11 +201,65 @@ export function TransitResearchLab({ dataset }: Props) {
   const [departureTime, setDepartureTime] = useState('08:30');
   const [transferBuffer, setTransferBuffer] = useState(3);
   const workerRef = useRef<Worker | null>(null);
+  const workerFeedIdentityRef = useRef('');
+
+  const feedIdentity = (value: TransitFeed) => value.metadata.sha256 + '|' + value.metadata.fileName + '|' + value.metadata.importedAt;
+
+  const bindWorker = (worker: Worker) => {
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+      if (event.data.type === 'parsed') {
+        workerFeedIdentityRef.current = feedIdentity(event.data.feed);
+        onFeedChange(event.data.feed);
+        setBusy(false);
+        return;
+      }
+      if (event.data.type === 'hydrated') return;
+      if (event.data.type === 'journey') {
+        setJourney(event.data.journey);
+        setJourneyError(event.data.journey ? '' : 'No scheduled itinerary was found for this service date and departure time.');
+        setSearching(false);
+        return;
+      }
+      if (event.data.type === 'error') {
+        if (event.data.operation === 'parse') {
+          setError(event.data.message);
+          setBusy(false);
+        } else {
+          setJourneyError(event.data.message);
+          setSearching(false);
+        }
+      }
+    };
+    worker.onerror = () => {
+      setError('The GTFS worker stopped unexpectedly. Try a smaller or standards-compliant archive.');
+      setBusy(false);
+      setSearching(false);
+      worker.terminate();
+      workerRef.current = null;
+      workerFeedIdentityRef.current = '';
+    };
+  };
 
   useEffect(() => () => {
     workerRef.current?.terminate();
     workerRef.current = null;
+    workerFeedIdentityRef.current = '';
   }, []);
+
+  useEffect(() => {
+    if (!feed) {
+      workerFeedIdentityRef.current = '';
+      return;
+    }
+    const identity = feedIdentity(feed);
+    if (workerRef.current && workerFeedIdentityRef.current === identity) return;
+    workerRef.current?.terminate();
+    const worker = new Worker(new URL('../workers/gtfs.worker.ts', import.meta.url), { type: 'module' });
+    bindWorker(worker);
+    workerFeedIdentityRef.current = identity;
+    worker.postMessage({ type: 'hydrate-feed', feed });
+  }, [feed]);
 
   useEffect(() => {
     if (!feed) return;
@@ -274,39 +328,11 @@ export function TransitResearchLab({ dataset }: Props) {
     setJourneyError('');
     setJourney(null);
     setBusy(true);
-    setFeed(null);
+    onFeedChange(null);
     workerRef.current?.terminate();
+    workerFeedIdentityRef.current = '';
     const worker = new Worker(new URL('../workers/gtfs.worker.ts', import.meta.url), { type: 'module' });
-    workerRef.current = worker;
-    worker.onmessage = (event: MessageEvent<WorkerReply>) => {
-      if (event.data.type === 'parsed') {
-        setFeed(event.data.feed);
-        setBusy(false);
-        return;
-      }
-      if (event.data.type === 'journey') {
-        setJourney(event.data.journey);
-        setJourneyError(event.data.journey ? '' : 'No scheduled itinerary was found for this service date and departure time.');
-        setSearching(false);
-        return;
-      }
-      if (event.data.type === 'error') {
-        if (event.data.operation === 'parse') {
-          setError(event.data.message);
-          setBusy(false);
-        } else {
-          setJourneyError(event.data.message);
-          setSearching(false);
-        }
-      }
-    };
-    worker.onerror = () => {
-      setError('The GTFS worker stopped unexpectedly. Try a smaller or standards-compliant archive.');
-      setBusy(false);
-      setSearching(false);
-      worker.terminate();
-      workerRef.current = null;
-    };
+    bindWorker(worker);
     try {
       const buffer = await file.arrayBuffer();
       worker.postMessage({
@@ -324,6 +350,7 @@ export function TransitResearchLab({ dataset }: Props) {
       setBusy(false);
       worker.terminate();
       workerRef.current = null;
+      workerFeedIdentityRef.current = '';
     }
   };
 
@@ -360,7 +387,8 @@ export function TransitResearchLab({ dataset }: Props) {
   const replaceFeed = () => {
     workerRef.current?.terminate();
     workerRef.current = null;
-    setFeed(null);
+    workerFeedIdentityRef.current = '';
+    onFeedChange(null);
     setJourney(null);
     setError('');
     setJourneyError('');
