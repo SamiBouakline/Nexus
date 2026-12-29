@@ -105,12 +105,15 @@ function TransitNetworkPreview({ feed, originId, destinationId }: {
     y: 306 - ((lat - bounds.south) / Math.max(0.0001, bounds.north - bounds.south)) * 270,
   });
   const routeById = useMemo(() => new Map(feed.routes.map((route) => [route.id, route])), [feed]);
-  const stops = feed.stops.length > 900
+  const stopById = useMemo(() => new Map(feed.stops.map((stop) => [stop.id, stop])), [feed]);
+  const stops = useMemo(() => feed.stops.length > 900
     ? feed.stops.filter((_, index) => index % Math.ceil(feed.stops.length / 900) === 0)
-    : feed.stops;
-  const shapes = feed.shapes.length > 220 ? feed.shapes.filter((_, index) => index % Math.ceil(feed.shapes.length / 220) === 0) : feed.shapes;
-  const origin = feed.stops.find((stop) => stop.id === originId);
-  const destination = feed.stops.find((stop) => stop.id === destinationId);
+    : feed.stops, [feed]);
+  const shapes = useMemo(() => feed.shapes.length > 220
+    ? feed.shapes.filter((_, index) => index % Math.ceil(feed.shapes.length / 220) === 0)
+    : feed.shapes, [feed]);
+  const origin = stopById.get(originId);
+  const destination = stopById.get(destinationId);
 
   return <div className="transit-map-wrap">
     <svg className="transit-network-map" viewBox="0 0 900 340" role="img" aria-label="Imported GTFS transit route shapes and stop locations">
@@ -207,16 +210,28 @@ export function TransitResearchLab({ dataset }: Props) {
   useEffect(() => {
     if (!feed) return;
     const centre = dataset?.center;
-    let sorted = feed.stops;
+    let first = feed.stops[0];
+    let second = feed.stops.find((stop) => stop.id !== first?.id);
     if (centre) {
-      sorted = [...feed.stops].sort((a, b) => {
-        const da = (a.lat - centre.lat) ** 2 + ((a.lon - centre.lon) * Math.cos(centre.lat * Math.PI / 180)) ** 2;
-        const db = (b.lat - centre.lat) ** 2 + ((b.lon - centre.lon) * Math.cos(centre.lat * Math.PI / 180)) ** 2;
-        return da - db;
-      });
+      let firstDistance = Infinity;
+      let secondDistance = Infinity;
+      const longitudeScale = Math.cos(centre.lat * Math.PI / 180);
+      for (const stop of feed.stops) {
+        const distance = (stop.lat - centre.lat) ** 2 +
+          ((stop.lon - centre.lon) * longitudeScale) ** 2;
+        if (distance < firstDistance) {
+          second = first;
+          secondDistance = firstDistance;
+          first = stop;
+          firstDistance = distance;
+        } else if (stop.id !== first?.id && distance < secondDistance) {
+          second = stop;
+          secondDistance = distance;
+        }
+      }
     }
-    setOriginId(sorted[0]?.id ?? '');
-    setDestinationId(sorted.find((stop) => stop.id !== sorted[0]?.id)?.id ?? '');
+    setOriginId(first?.id ?? '');
+    setDestinationId(second?.id ?? '');
     setJourney(null);
     setJourneyError('');
   }, [feed, dataset?.center?.lat, dataset?.center?.lon]);
