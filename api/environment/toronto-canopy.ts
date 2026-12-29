@@ -54,7 +54,8 @@ function maxMaintenanceTimestamp(features: ArcGisFeature[]): string | null {
   let latest = 0;
   for (const feature of features) {
     const value = feature.properties?.LAST_GEOMETRY_MAINT;
-    const timestamp = typeof value === 'number' ? value : Number(value);
+    const timestamp = typeof value === 'number' ? value
+      : typeof value === 'string' ? Date.parse(value) : NaN;
     if (Number.isFinite(timestamp) && timestamp > latest) latest = timestamp;
   }
   return latest > 0 ? new Date(latest).toISOString() : null;
