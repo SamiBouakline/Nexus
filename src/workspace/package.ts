@@ -10,6 +10,22 @@ interface WorkspaceArchive {
   project: WorkspaceProject;
 }
 
+function isTransitFeedShape(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const feed = value as Record<string, unknown>;
+  const metadata = feed.metadata as Record<string, unknown> | null;
+  const counts = feed.counts as Record<string, unknown> | null;
+  return !!metadata && typeof metadata === 'object' &&
+    typeof metadata.fileName === 'string' &&
+    typeof metadata.importedAt === 'string' &&
+    Array.isArray(feed.stops) && Array.isArray(feed.routes) &&
+    Array.isArray(feed.connections) && Array.isArray(feed.shapes) &&
+    Array.isArray(feed.calendars) && Array.isArray(feed.exceptions) &&
+    !!counts && typeof counts === 'object' &&
+    typeof counts.stops === 'number' && typeof counts.routes === 'number' &&
+    typeof counts.trips === 'number' && typeof counts.connections === 'number';
+}
+
 async function sha256(value: string): Promise<string> {
   if (!globalThis.crypto?.subtle) throw new Error('This browser does not support secure workspace package verification.');
   const bytes = new TextEncoder().encode(value);
@@ -29,14 +45,19 @@ function isWorkspaceProject(value: unknown): value is WorkspaceProject {
     typeof item.updatedAt === 'string' &&
     !!item.state && typeof item.state === 'object' &&
     (item.dataset === null || (!!item.dataset && typeof item.dataset === 'object')) &&
-    (item.experiments === null || Array.isArray(item.experiments));
+    (item.experiments === null || Array.isArray(item.experiments)) &&
+    (item.transitFeed === undefined || item.transitFeed === null || isTransitFeedShape(item.transitFeed));
 }
 
 /** Creates a self-contained, versioned workspace package with a SHA-256 integrity checksum. */
 export async function createWorkspacePackage(project: WorkspaceProject): Promise<string> {
   if (!isWorkspaceProject(project)) throw new Error('The current workspace is incomplete and cannot be exported.');
   const archive: Omit<WorkspaceArchive, 'checksum'> = { schema: SCHEMA, exportedAt: new Date().toISOString(), project };
-  return JSON.stringify({ ...archive, checksum: await sha256(payloadFor(archive)) }, null, 2);
+  const payload = payloadFor(archive);
+  if (new TextEncoder().encode(payload).byteLength > MAX_PACKAGE_BYTES) {
+    throw new Error('This workspace exceeds the 100 MB portable package limit. Remove unusually large imported datasets before exporting.');
+  }
+  return JSON.stringify({ ...archive, checksum: await sha256(payload) }, null, 2);
 }
 
 /** Validates package schema and integrity before returning a workspace for import. */
