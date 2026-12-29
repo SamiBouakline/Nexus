@@ -18,6 +18,10 @@ import type { WorkspaceProject } from '../workspace/projects';
 import { NetworkResearchLab } from './NetworkResearchLab';
 import { ValidationLaboratory } from './ValidationLaboratory';
 import { TransitResearchLab } from './TransitResearchLab';
+import { EnvironmentalObservatory } from './EnvironmentalObservatory';
+import { ResearchBenchmarkSuite } from './ResearchBenchmarkSuite';
+import { RealtimeTransitMonitor } from './RealtimeTransitMonitor';
+import { ResearchReproducibility } from './ResearchReproducibility';
 
 interface Props { state: CityState; onRestoreState: (state: CityState) => void; }
 
@@ -760,7 +764,22 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
     </div>
     <ValidationLaboratory dataset={dataset} accessibility={accessibilityAnalysis} />
     <NetworkResearchLab dataset={dataset} />
-    <TransitResearchLab dataset={dataset} feed={transitFeed} onFeedChange={setTransitFeed} />
+    <TransitResearchLab
+      dataset={dataset}
+      feed={transitFeed}
+      onFeedChange={setTransitFeed}
+      walkOriginNodeId={origin}
+      walkDestinationNodeId={destination}
+    />
+    <RealtimeTransitMonitor feed={transitFeed} />
+    <EnvironmentalObservatory dataset={dataset} />
+    <ResearchBenchmarkSuite dataset={dataset} accessibility={accessibilityAnalysis} />
+    <ResearchReproducibility
+      state={state}
+      dataset={dataset}
+      feed={transitFeed}
+      experimentResults={experimentResults}
+    />
     <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
   </section>;
 }
