@@ -192,7 +192,7 @@ export function parseDepartureInput(value: string): number | null {
   const match = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/.exec(value.trim());
   if (!match) return null;
   const hours = Number(match[1]);
-  if (hours > 47) return null;
+  if (hours > 99) return null;
   return hours * 3600 + Number(match[2]) * 60 + Number(match[3] ?? '0');
 }
 
@@ -340,6 +340,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
   if (frequencyTrips.size) warnings.push(frequencyTrips.size.toLocaleString() + ' frequency-based trips are not expanded into departures and are excluded from scheduled routing. A fixed timetable result may therefore omit headway-based service.');
 
   const timesByTrip = new Map<string, Array<{ stopId: string; sequence: number; arrival: number; departure: number; pickup: number; dropoff: number }>>();
+  const invalidTimeTripIds = new Set<string>();
   let invalidStopTimeRows = 0;
   for (const row of stopTimeRows) {
     const tripId = row.trip_id;
@@ -355,6 +356,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
     const departure = parseGtfsTime(departureRaw);
     if (!stopId || !stops.has(stopId) || sequence === null || !Number.isInteger(sequence) || arrival === null || departure === null) {
       invalidStopTimeRows += 1;
+      invalidTimeTripIds.add(tripId);
       continue;
     }
     const list = timesByTrip.get(tripId) ?? [];
@@ -372,6 +374,10 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
   for (const [tripId, trip] of trips) {
     if (frequencyTrips.has(tripId)) {
       skippedFrequencyTrips += 1;
+      continue;
+    }
+    if (invalidTimeTripIds.has(tripId)) {
+      invalidTrips += 1;
       continue;
     }
     const tripTimes = timesByTrip.get(tripId);
@@ -407,7 +413,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
   if (!connections.length) throw new Error('No routable scheduled connections were built. Check trip references, stop coordinates, and stop_times values.');
   connections.sort((a, b) => a.departure - b.departure || a.arrival - b.arrival || a.tripId.localeCompare(b.tripId));
 
-  if (invalidStopTimeRows) warnings.push(invalidStopTimeRows.toLocaleString() + ' stop-time rows were skipped because their trip/stop references, sequence, or times were invalid.');
+  if (invalidStopTimeRows) warnings.push(invalidStopTimeRows.toLocaleString() + ' stop-time rows were invalid. Every affected trip was excluded entirely to avoid inventing a direct connection across a missing or invalid stop-time. GTFS stop-time interpolation is not currently implemented.');
   if (invalidTrips) warnings.push(invalidTrips.toLocaleString() + ' trips were excluded because they had fewer than two usable stops or non-monotonic stop sequences/times.');
   if (transferRows.length) warnings.push('transfers.txt was detected but explicit stop-pair, timed-transfer and prohibited-transfer rules are not yet applied. The planner uses the selected global interchange buffer.');
   if (frequencyRows.length && !frequencyTrips.size) warnings.push('frequencies.txt is present but no frequency trip identifiers could be read.');
