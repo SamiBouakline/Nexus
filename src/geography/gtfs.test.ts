@@ -187,6 +187,16 @@ describe('GTFS schedule ingestion', () => {
       .rejects.toThrow(/service calendar is required/i);
   });
 
+  it('excludes a whole trip when a stop-time is malformed instead of bridging across it', async () => {
+    const amended = {
+      ...files,
+      'stop_times.txt': files['stop_times.txt'] + '\\nbus-1,09:10:00,09:10:00,UNKNOWN,4,0,0',
+    };
+    const feed = await parseGtfsTextFiles(amended, { fileName: 'invalid-stop-time.zip' });
+    expect(feed.connections.some((connection) => connection.tripId === 'bus-1')).toBe(false);
+    expect(feed.warnings.some((warning) => warning.includes('Every affected trip was excluded entirely'))).toBe(true);
+  });
+
   it('validates coordinates and ignores non-platform station locations', async () => {
     const amended = {
       ...files,
