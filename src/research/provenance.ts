@@ -41,6 +41,7 @@ export interface ProvenanceManifest {
       airQuality: number;
       livability: number;
       replicates: number | null;
+      uncertainty?: ScenarioResult['uncertainty'] | null;
     }>;
   };
   interpretation: string[];
@@ -58,8 +59,9 @@ export async function createProvenanceManifest(input: {
   dataset: GeoDataset | null;
   feed: TransitFeed | null;
   experimentResults: ScenarioResult[] | null;
+  experimentSettings?: { replicates: number; horizon: number };
 }): Promise<ProvenanceManifest> {
-  const { state, dataset, feed, experimentResults } = input;
+  const { state, dataset, feed, experimentResults, experimentSettings } = input;
   const createdAt = new Date().toISOString();
   const studyIdentity = dataset ? {
     place: dataset.place,
@@ -76,7 +78,12 @@ export async function createProvenanceManifest(input: {
     algorithms: NEXUS_ALGORITHM_VERSIONS,
     interventions: state.interventions.map((item) => item.id).sort(),
     simulationTick: state.tick,
-    experimentSettings: experimentResults?.map((item) => ({ scenario: item.scenario, replicates: item.replicates ?? null })) ?? [],
+    experimentSettings: {
+      replicates: experimentSettings?.replicates ?? null,
+      horizon: experimentSettings?.horizon ?? null,
+      baseSeed: state.seed,
+      resultSets: experimentResults?.map((item) => ({ scenario: item.scenario, replicates: item.replicates ?? null })) ?? [],
+    },
   };
   const studyData = await digest(studyIdentity);
   const configuration = await digest(config);
@@ -109,8 +116,8 @@ export async function createProvenanceManifest(input: {
       interventions: state.interventions.map((item) => item.id),
       simulationTick: state.tick,
       experimentScenarioCount: experimentResults?.length ?? 0,
-      experimentReplicates: experimentResults?.[0]?.replicates ?? null,
-      experimentHorizon: null,
+      experimentReplicates: experimentSettings?.replicates ?? experimentResults?.[0]?.replicates ?? null,
+      experimentHorizon: experimentSettings?.horizon ?? null,
       baseSeed: state.seed,
     },
     fingerprints: { studyData, transitFeed: feed?.metadata.sha256 ?? null, configuration },
@@ -123,6 +130,7 @@ export async function createProvenanceManifest(input: {
         scenario: item.scenario, traffic: item.metrics.traffic, commute: item.metrics.commute,
         airQuality: item.metrics.airQuality, livability: item.metrics.livability,
         replicates: item.replicates ?? null,
+        uncertainty: item.uncertainty ?? null,
       })),
     },
     interpretation: [
