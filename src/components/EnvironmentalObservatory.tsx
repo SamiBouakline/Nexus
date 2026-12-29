@@ -134,7 +134,7 @@ function downloadJson(name: string, value: unknown) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url; anchor.download = name; anchor.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
 export function EnvironmentalObservatory({ dataset }: Props) {
@@ -148,7 +148,11 @@ export function EnvironmentalObservatory({ dataset }: Props) {
   const [sampleDate, setSampleDate] = useState('');
   const [sampleError, setSampleError] = useState('');
 
-  const summaries = useMemo(() => summarizeSamples(samples), [samples]);
+  const inAreaSamples = useMemo(() => dataset ? samples.filter((sample) =>
+    sample.latitude >= dataset.bounds.south && sample.latitude <= dataset.bounds.north &&
+    sample.longitude >= dataset.bounds.west && sample.longitude <= dataset.bounds.east,
+  ) : samples, [samples, dataset]);
+  const summaries = useMemo(() => summarizeSamples(inAreaSamples), [inAreaSamples]);
 
   const refresh = useCallback(async () => {
     if (!dataset || busy) return;
@@ -228,10 +232,20 @@ export function EnvironmentalObservatory({ dataset }: Props) {
         <label>LICENCE<input value={sampleLicence} onChange={(event) => setSampleLicence(event.target.value)} placeholder="Dataset licence" /></label>
         <label>AS-OF DATE<input type="date" value={sampleDate} onChange={(event) => setSampleDate(event.target.value)} /></label>
       </div>
+      <p className="research-data-description">{samples.length.toLocaleString()} imported records · {inAreaSamples.length.toLocaleString()} inside current study bounds · {(samples.length - inAreaSamples.length).toLocaleString()} outside. Summary statistics below use only samples within the active study boundary.</p>
       <div className="research-data-sample-summary">{summaries.map((item) => <div key={item.metric + item.unit}><b>{item.metric}</b><strong>{item.mean.toFixed(2)} <small>{item.unit}</small></strong><span>{item.count.toLocaleString()} samples · {item.min.toFixed(1)}–{item.max.toFixed(1)}</span></div>)}</div>
       <div className="research-data-actions"><button onClick={() => downloadJson('nexus-environmental-samples.json', {
         schema: 'nexus-observed-environmental-samples/1.0', source: { name: sampleSource, url: sampleUrl, licence: sampleLicence, asOfDate: sampleDate, importedAt: new Date().toISOString() },
-        records: samples, summary: summaries, note: 'These records are user-imported source data. NEXUS validates coordinate/value structure but does not independently certify the source measurement method or quality.',
+        studyArea: dataset ? { place: dataset.place, bounds: dataset.bounds } : null,
+        records: samples.map((sample) => ({
+          ...sample,
+          withinActiveStudyBounds: dataset ? (
+            sample.latitude >= dataset.bounds.south && sample.latitude <= dataset.bounds.north &&
+            sample.longitude >= dataset.bounds.west && sample.longitude <= dataset.bounds.east
+          ) : null,
+        })),
+        summary: summaries,
+        note: 'These records are user-imported source data. NEXUS validates coordinate/value structure but does not independently certify the source measurement method or quality.',
       })}><Download size={13} /> EXPORT MEASUREMENT RECORD</button></div>
     </>}
   </section>;
