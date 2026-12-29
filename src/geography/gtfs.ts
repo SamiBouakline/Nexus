@@ -499,7 +499,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
 
     const frequencyWindows = frequencyWindowsByTrip.get(tripId) ?? [];
     if (!frequencyWindows.length) {
-      connections.push(...baseConnections);
+      for (const connection of baseConnections) connections.push(connection);
     } else {
       const firstTemplateDeparture = tripTimes[0].departure;
       for (const window of frequencyWindows) {
@@ -512,16 +512,18 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
           if (firstDeparture >= window.end) break;
           const shift = firstDeparture - firstTemplateDeparture;
           const runId = tripId + '@' + String(firstDeparture).padStart(6, '0');
-          connections.push(...baseConnections.map((connection) => ({
-            ...connection,
-            tripId: runId,
-            sourceTripId: tripId,
-            departure: connection.departure + shift,
-            arrival: connection.arrival + shift,
-            frequencyBased: true,
-            frequencyExactTimes: window.exactTimes,
-            frequencyHeadwaySeconds: window.headway,
-          })));
+          for (const connection of baseConnections) {
+            connections.push({
+              ...connection,
+              tripId: runId,
+              sourceTripId: tripId,
+              departure: connection.departure + shift,
+              arrival: connection.arrival + shift,
+              frequencyBased: true,
+              frequencyExactTimes: window.exactTimes,
+              frequencyHeadwaySeconds: window.headway,
+            });
+          }
           expandedFrequencyDepartures += 1;
           if (!window.exactTimes) approximateFrequencyDepartures += 1;
         }
