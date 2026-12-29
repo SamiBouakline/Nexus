@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, CloudSun, Database, Download, RefreshCw, ThermometerSun, Wind } from 'lucide-react';
+import { Activity, CloudSun, Database, Download, RefreshCw, ThermometerSun, Wind, Trees } from 'lucide-react';
 import type { GeoDataset } from '../geography/openstreetmap';
+import { boundsIntersectToronto } from '../geography/reference-sources';
 import './research-data.css';
 
 interface Props { dataset: GeoDataset | null; }
@@ -25,6 +26,21 @@ interface EnvironmentalResponse {
     timezone?: string; current?: ProviderCurrent | null; hourly?: ProviderSeries | null; units?: Record<string, string>;
   };
   partialFailures: string[];
+  limitations: string[];
+}
+
+interface CanopyResponse {
+  schema: string;
+  source: { name: string; sourceUrl: string; serviceUrl: string; licence: string; sourceLastRefreshed: string; methodology: string };
+  retrievedAt: string;
+  studyBounds: GeoDataset['bounds'];
+  complete: boolean;
+  featureCount: number;
+  mappedTreeAreaSquareMeters: number;
+  mappedTreeAreaSquareKilometers: number;
+  studyBoundsAreaSquareMeters: number;
+  mappedTreeFootprintFractionPercent: number | null;
+  latestFeatureGeometryMaintenance: string | null;
   limitations: string[];
 }
 
@@ -140,6 +156,9 @@ function downloadJson(name: string, value: unknown) {
 export function EnvironmentalObservatory({ dataset }: Props) {
   const [response, setResponse] = useState<EnvironmentalResponse | null>(null);
   const [busy, setBusy] = useState(false);
+  const [canopy, setCanopy] = useState<CanopyResponse | null>(null);
+  const [canopyBusy, setCanopyBusy] = useState(false);
+  const [canopyError, setCanopyError] = useState('');
   const [error, setError] = useState('');
   const [samples, setSamples] = useState<SampleRecord[]>([]);
   const [sampleSource, setSampleSource] = useState('');
@@ -170,7 +189,32 @@ export function EnvironmentalObservatory({ dataset }: Props) {
 
   useEffect(() => {
     setResponse(null); setError('');
-  }, [dataset?.center.lat, dataset?.center.lon]);
+    setCanopy(null); setCanopyError('');
+  }, [dataset?.center.lat, dataset?.center.lon, dataset?.bounds.west, dataset?.bounds.south, dataset?.bounds.east, dataset?.bounds.north]);
+
+  const loadTorontoCanopy = async () => {
+    if (!dataset || !boundsIntersectToronto(dataset.bounds) || canopyBusy) return;
+    setCanopyBusy(true);
+    setCanopyError('');
+    try {
+      const params = new URLSearchParams({
+        west: String(dataset.bounds.west),
+        south: String(dataset.bounds.south),
+        east: String(dataset.bounds.east),
+        north: String(dataset.bounds.north),
+      });
+      const result = await fetch('/api/environment/toronto-canopy?' + params.toString(), {
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await result.json() as CanopyResponse & { error?: string };
+      if (!result.ok) throw new Error(payload.error || 'Municipal canopy request failed.');
+      setCanopy(payload);
+    } catch (cause) {
+      setCanopyError(cause instanceof Error ? cause.message : 'Could not retrieve the municipal treed-area layer.');
+    } finally {
+      setCanopyBusy(false);
+    }
+  };
 
   const importSamples = async (file?: File) => {
     if (!file) return;
@@ -219,6 +263,33 @@ export function EnvironmentalObservatory({ dataset }: Props) {
         </div>
         <p className="research-data-caveat">Important: weather is gridded numerical-model output; CAMS air quality is a gridded atmospheric-composition estimate (approximately 11 km Europe / 45 km global). Neither should be called a street sensor reading. These endpoints do not measure surface heat-island temperature or tree-canopy percentage.</p>
       </>}
+    </>}
+    <div className="research-data-divider" />
+    <div className="research-data-subheading"><Trees size={15} /><div><b>Municipal treed-area footprint</b><small>TORONTO · HISTORICAL AERIAL / LIDAR POLYGONS</small></div></div>
+    <p className="research-data-description">A municipal polygon inventory is available for Toronto study areas. NEXUS clips tree-area polygons to the active study bounds and estimates the mapped footprint. The source is historical and is not a current tree-canopy census.</p>
+    {!dataset ? <p className="research-data-empty">Load a geographic study area first.</p> : !boundsIntersectToronto(dataset.bounds) ?
+      <p className="research-data-empty">The Toronto treed-area source does not cover this study boundary. Import a local municipal canopy layer or georeferenced raster samples for another city.</p> :
+      <div className="research-data-actions">
+        <button onClick={() => void loadTorontoCanopy()} disabled={canopyBusy}>
+          <RefreshCw size={13} className={canopyBusy ? 'research-spin' : ''} />
+          {canopyBusy ? 'LOADING MUNICIPAL LAYER' : canopy ? 'REFRESH HISTORICAL SOURCE' : 'LOAD TORONTO TREED AREA'}
+        </button>
+        <a href="https://open.toronto.ca/dataset/topographic-mapping-treed-area/" target="_blank" rel="noreferrer">CITY SOURCE & METADATA ↗</a>
+      </div>}
+    {canopyError && <p className="research-data-error" role="alert">{canopyError}</p>}
+    {canopy && <>
+      <div className="research-data-grid">
+        <div className="research-data-metric"><span><Trees size={13} /> MAPPED TREE AREA</span><b>{canopy.mappedTreeAreaSquareKilometers.toFixed(3)} km²</b><small>{canopy.featureCount.toLocaleString()} clipped treed-area polygons</small></div>
+        <div className="research-data-metric"><span><Activity size={13} /> BOUNDING-AREA FRACTION</span><b>{canopy.mappedTreeFootprintFractionPercent === null ? '—' : canopy.mappedTreeFootprintFractionPercent.toFixed(1) + '%'}</b><small>Mapped footprint / rectangular study bounds</small></div>
+        <div className="research-data-metric"><span><Database size={13} /> SOURCE VINTAGE</span><b>{canopy.source.sourceLastRefreshed}</b><small>{canopy.complete ? 'Feature query complete' : 'Partial result · lower bound only'}</small></div>
+      </div>
+      <div className="research-data-provenance">
+        <span>RETRIEVED {new Date(canopy.retrievedAt).toLocaleString()}</span>
+        <span>LICENCE: {canopy.source.licence}</span>
+        <span>METHOD: {canopy.source.methodology}</span>
+      </div>
+      {canopy.limitations.map((item) => <p className="research-data-caveat" key={item}>{item}</p>)}
+      <div className="research-data-actions"><button onClick={() => downloadJson('nexus-toronto-treed-area.json', canopy)}><Download size={13} /> EXPORT CANOPY OBSERVATION</button></div>
     </>}
     <div className="research-data-divider" />
     <div className="research-data-subheading"><Database size={15} /><div><b>Independent environmental measurements</b><small>CSV POINT SAMPLES · HEAT · CANOPY · POLLUTION · WEATHER</small></div></div>
