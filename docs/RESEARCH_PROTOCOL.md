@@ -69,3 +69,17 @@ Facility matching is category-aware and one-to-one. The algorithm maximizes vali
 The walking-time validator requires independently observed walking-time records. It pairs each observation with a nearby accessibility grid sample and computes error summaries. A grid cell can be reused, so this does not establish route-level validation and should only be used when observed and modelled trips share comparable origin, destination, category, travel mode, temporal conditions and access definition.
 
 A high precision, recall or F1 value means agreement with the selected reference dataset under the selected category and distance rules. It does not prove completeness, positional accuracy, or truth. Source date, feature semantics, public/private scope, asset granularity and extent must be reviewed before drawing conclusions.
+
+
+## Static transit schedule protocol
+
+1. Record the GTFS ZIP provider URL, licence/terms, filename, import timestamp and SHA-256 fingerprint.
+2. Inspect import warnings and the reported agency timezone, route/stop/trip/connection counts before running a query.
+3. Choose a service date covered by the calendar/date-exception tables. Treat the input as the GTFS service day, not necessarily the civil date of a post-midnight journey.
+4. Record origin and destination stop IDs, departure time, and global transfer buffer. Times beyond 24:00 are valid GTFS service-day values.
+5. Export the itinerary JSON with the feed fingerprint, query settings, leg/trip identifiers, warnings and computed result. Preserve this alongside the source feed if the result is to be reproduced.
+6. Do not compare scheduled time directly with observed travel time without accounting for walking access/egress, waiting, stop/platform access, service alerts, realtime delay, and time-zone/daylight-saving semantics.
+
+### Limitations to record
+
+The current planner does not expand frequencies.txt, apply transfers.txt, compute footpaths between nearby stops, enforce pathways or elevator availability, optimise fares, or consume GTFS-Realtime. The global transfer buffer is an analysis parameter, not a representation of each interchange. The feed is session-scoped and not currently stored in the local workspace package. These constraints must accompany any exported interpretation.
