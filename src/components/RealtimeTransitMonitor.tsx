@@ -44,7 +44,7 @@ export function RealtimeTransitMonitor({ feed }: Props) {
   const ageSeconds = useMemo(() => payload?.headerTimestamp
     ? Math.max(0, Math.floor(Date.now() / 1000 - payload.headerTimestamp)) : null, [payload]);
   const matchedUpdates = payload?.matchedTripUpdates ?? [];
-  const staticTripIds = useMemo(() => new Set(feed?.connections.map((c) => c.tripId) ?? []), [feed]);
+  const staticTripIds = useMemo(() => new Set(feed?.connections.flatMap((c) => [c.tripId, c.sourceTripId ?? c.tripId]) ?? []), [feed]);
   const matched = matchedUpdates.filter((item) => staticTripIds.has(item.tripId));
 
   return <section className="research-data-panel realtime-transit-panel">
