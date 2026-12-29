@@ -2,7 +2,7 @@ import type { CityState, ScenarioResult } from '../simulation/types';
 import type { GeoDataset } from '../geography/openstreetmap';
 import type { TransitFeed } from '../geography/gtfs';
 
-export const NEXUS_MODEL_VERSION = 'NEXUS-URBAN-1.2.0';
+export const NEXUS_MODEL_VERSION = 'NEXUS-URBAN-1.1.0';
 export const NEXUS_ALGORITHM_VERSIONS = {
   streetNetwork: 'osm-directed-graph/1.1',
   transitSchedule: 'gtfs-csa/1.0',
@@ -110,8 +110,8 @@ export async function createProvenanceManifest(input: {
       simulationTick: state.tick,
       experimentScenarioCount: experimentResults?.length ?? 0,
       experimentReplicates: experimentResults?.[0]?.replicates ?? null,
-      experimentHorizon: experimentResults?.[0]?.horizon ?? null,
-      baseSeed: experimentResults?.[0]?.seed ?? null,
+      experimentHorizon: null,
+      baseSeed: state.seed,
     },
     fingerprints: { studyData, transitFeed: feed?.metadata.sha256 ?? null, configuration },
     results: {
