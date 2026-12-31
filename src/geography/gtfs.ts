@@ -133,6 +133,7 @@ export interface TransitJourney {
   legs: TransitJourneyLeg[];
   feedSha256: string;
   transferBufferMinutes: number;
+  realtimeApplied?: boolean;
 }
 
 export interface GtfsImportMetadata {
@@ -815,6 +816,7 @@ export function findScheduledJourney(
     legs,
     feedSha256: feed.metadata.sha256,
     transferBufferMinutes,
+    realtimeApplied: Boolean(realtime && realtime.tripUpdates.length > 0),
   };
 }
 
