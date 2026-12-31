@@ -33,7 +33,6 @@ export function BenchmarkLaboratory() {
         sources: [{
           name: report.source.name, url: report.source.url, licence: report.source.licence,
           asOfDate: report.source.asOfDate, retrievedAt: report.generatedAt,
-          contentHash: report.inputFingerprint,
         }],
       }, report.generatedAt)));
       saveJson({ schema: 'nexus-benchmark-suite/1.0', exportedAt: new Date().toISOString(), reports, comparisons, provenanceManifests });
