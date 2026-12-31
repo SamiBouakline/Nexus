@@ -18,6 +18,8 @@ import type { WorkspaceProject } from '../workspace/projects';
 import { NetworkResearchLab } from './NetworkResearchLab';
 import { ValidationLaboratory } from './ValidationLaboratory';
 import { TransitResearchLab } from './TransitResearchLab';
+import { EnvironmentObservationsPanel } from './EnvironmentObservationsPanel';
+import { BenchmarkLaboratory } from './BenchmarkLaboratory';
 
 interface Props { state: CityState; onRestoreState: (state: CityState) => void; }
 
@@ -758,7 +760,9 @@ export function ResearchStudio({ state, onRestoreState }: Props) {
         <p className="workspace-footnote"><Users size={13} /> Local IndexedDB remains the working store. Export/import packages let you move a complete project between devices. Multi-user cloud sync requires a provisioned private storage/auth service and is not active yet.</p>
       </section>
     </div>
+    <EnvironmentObservationsPanel dataset={dataset} />
     <ValidationLaboratory dataset={dataset} accessibility={accessibilityAnalysis} />
+    <BenchmarkLaboratory />
     <NetworkResearchLab dataset={dataset} />
     <TransitResearchLab dataset={dataset} feed={transitFeed} onFeedChange={setTransitFeed} />
     <div className="research-footer"><span><Building2 size={13} /> REAL GEOGRAPHY + SYNTHETIC POLICY MODEL</span><span>OPEN DATA · EXPLICIT ASSUMPTIONS · REPEATABLE EXPERIMENTS</span></div>
