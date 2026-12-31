@@ -13,6 +13,13 @@ describe('NEXUS research capabilities', () => {
     expect(profiles.some((profile) => profile.accessibilityNeed)).toBe(true);
     expect(profiles.every((profile) => profile.walkTolerance >= 0 && profile.walkTolerance <= 1)).toBe(true);
   });
+  it('normalizes invalid random rolls and bounds extreme response scales', () => {
+    const profile = { group: 'commuter' as const, carPreference: 0.6, transitAffinity: 0.4, walkTolerance: 0.3, costSensitivity: 0.7, scheduleFlexibility: 0.5, accessibilityNeed: false };
+    expect(chooseAgentMode(profile, [], Number.NaN)).toBe(chooseAgentMode(profile, [], 0.5));
+    expect(chooseAgentMode(profile, [], -10)).toBe(chooseAgentMode(profile, [], 0));
+    expect(chooseAgentMode(profile, [], 10)).toBe(chooseAgentMode(profile, [], 0.999999));
+    expect(['car', 'walk', 'transit']).toContain(chooseAgentMode(profile, ['rapid-transit'], 0.5, 1e308));
+  });
   it('allows agent choice to respond to interventions', () => {
     const profile = { group: 'commuter' as const, carPreference: 0.9, transitAffinity: 0.25, walkTolerance: 0.15, costSensitivity: 0.95, scheduleFlexibility: 0.3, accessibilityNeed: false };
     expect(chooseAgentMode(profile, [], 0.5)).toBe('car');
