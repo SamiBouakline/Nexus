@@ -381,6 +381,12 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
     }
     frequencyRules.push({ tripId: row.trip_id, startTime, endTime, headwaySeconds, exactTimes });
   }
+  const frequencyRulesByTrip = new Map<string, TransitFrequencyRule[]>();
+  for (const rule of frequencyRules) {
+    const list = frequencyRulesByTrip.get(rule.tripId) ?? [];
+    list.push(rule);
+    frequencyRulesByTrip.set(rule.tripId, list);
+  }
   const transferRules: TransitTransferRule[] = [];
   for (const [index, row] of transferRows.entries()) {
     const transferType = numeric(row.transfer_type);
@@ -458,6 +464,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
         pickupAllowed: from.pickup !== 1, dropoffAllowed: to.dropoff !== 1,
         ...(frequencyEstimated ? { frequencyEstimated: true } : {}),
       });
+      if (connections.length > MAX_CONNECTIONS) throw new Error('This feed exceeds NEXUS’s ' + MAX_CONNECTIONS.toLocaleString() + ' scheduled-connection safety limit.');
     }
   };
 
@@ -470,7 +477,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
       time.sequence <= tripTimes[index - 1].sequence || time.arrival < tripTimes[index - 1].departure
     ))) { invalidTrips += 1; continue; }
 
-    const rules = frequencyRules.filter((rule) => rule.tripId === tripId);
+    const rules = frequencyRulesByTrip.get(tripId) ?? [];
     if (!rules.length) {
       addTripConnections(tripId, trip, tripTimes);
       continue;
@@ -816,7 +823,7 @@ export function findScheduledJourney(
     legs,
     feedSha256: feed.metadata.sha256,
     transferBufferMinutes,
-    realtimeApplied: Boolean(realtime && realtime.tripUpdates.length > 0),
+    realtimeApplied: Boolean(realtime && path.some((connection) => realtime.tripUpdates.some((update) => update.tripId === (connection.sourceTripId ?? connection.tripId)))),
   };
 }
 
