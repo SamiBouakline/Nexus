@@ -132,7 +132,7 @@ export function NetworkResearchLab({ dataset }: Props) {
       const provenance = await createResearchProvenance({
         modelName: 'NEXUS network policy experiment',
         modelVersion: NEXUS_MODEL_VERSION,
-        softwareCommit: 'not embedded in this browser build',
+        softwareCommit: __NEXUS_COMMIT__,
         datasetFingerprint: report.dataset.fingerprint,
         baseSeed: report.settings.baseSeed,
         settings: {
