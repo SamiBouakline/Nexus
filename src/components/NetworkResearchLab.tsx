@@ -5,6 +5,7 @@ import {
   formatUrbanReportCsv,
   formatUrbanReportMarkdown,
 } from '../research/urban-experiment';
+import { createResearchProvenance, NEXUS_MODEL_VERSION } from '../research/provenance';
 import type {
   NetworkExperimentReport,
   NetworkExperimentOptions,
@@ -104,9 +105,39 @@ export function NetworkResearchLab({ dataset }: Props) {
     worker.postMessage({ type: 'run-network-study', dataset, options });
   };
 
-  const exportJson = () => {
+  const exportJson = async () => {
     if (!report) return;
-    downloadFile('nexus-network-study-' + slugify(report.dataset.place) + '.json', JSON.stringify(report, null, 2), 'application/json');
+    try {
+      const provenance = await createResearchProvenance({
+        modelName: 'NEXUS network policy experiment',
+        modelVersion: NEXUS_MODEL_VERSION,
+        softwareCommit: 'not embedded in this browser build',
+        datasetFingerprint: report.dataset.fingerprint,
+        baseSeed: report.settings.baseSeed,
+        settings: {
+          replicates: report.settings.replicates,
+          agentsPerReplicate: report.settings.agentsPerReplicate,
+          demandSamplingModel: report.settings.demandSamplingModel,
+          policyResponse: report.settings.policyResponse,
+          congestionResponse: report.settings.congestionResponse,
+          assumedCarSpeedKph: report.settings.assumedCarSpeedKph,
+          assumedTransitSpeedKph: report.settings.assumedTransitSpeedKph,
+          assumedWalkSpeedKph: report.settings.assumedWalkSpeedKph,
+        },
+        sources: [{
+          name: 'OpenStreetMap contributors',
+          url: 'https://www.openstreetmap.org/copyright',
+          licence: 'Open Database Licence (ODbL)',
+          asOfDate: report.dataset.loadedAt.slice(0, 10),
+          retrievedAt: report.dataset.loadedAt,
+          contentHash: report.dataset.fingerprint,
+        }],
+      });
+      const payload = { ...report, modelVersion: NEXUS_MODEL_VERSION, provenance };
+      downloadFile('nexus-network-study-' + slugify(report.dataset.place) + '.json', JSON.stringify(payload, null, 2), 'application/json');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create the reproducibility manifest.');
+    }
   };
 
   const exportMarkdown = () => {
