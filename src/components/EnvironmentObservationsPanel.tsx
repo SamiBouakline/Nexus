@@ -17,6 +17,8 @@ interface ProviderPayload {
   error?: string;
 }
 
+const ENVIRONMENT_CSV_TEMPLATE = 'id,variable,value,unit,latitude,longitude,observed_at,source,basis,source_url,licence\\n';
+
 const labels: Record<string, string> = {
   air_temperature_2m: 'Air temperature (2 m)',
   apparent_temperature: 'Apparent temperature',
@@ -74,6 +76,12 @@ export function EnvironmentObservationsPanel({ dataset }: Props) {
     item.latitude >= dataset.bounds.south && item.latitude <= dataset.bounds.north), [observations, dataset]);
   const summaries = useMemo(() => summarizeEnvironmentalObservations(inArea), [inArea]);
 
+  const downloadTemplate = () => {
+    const url = URL.createObjectURL(new Blob([ENVIRONMENT_CSV_TEMPLATE], { type: 'text/csv' }));
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'nexus-environment-observation-template.csv'; anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const importFile = async (file?: File) => {
     if (!file) return;
     setImportError(''); setImportStatus('');
@@ -116,6 +124,7 @@ export function EnvironmentObservationsPanel({ dataset }: Props) {
     </>}
     <div className="environment-observations-import">
       <div><b>Independent environmental measurements</b><small>Import municipal canopy inventory points, land-surface temperature samples or instrument records.</small></div>
+      <button className="workspace-secondary-action" onClick={downloadTemplate}><Download size={14} /> CSV schema</button>
       <label className="workspace-secondary-action"><Upload size={14} /> Import CSV<input type="file" accept=".csv,text/csv" onChange={(event) => { void importFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
     </div>
     {importError && <p className="research-error">{importError}</p>}
