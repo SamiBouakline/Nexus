@@ -1,8 +1,14 @@
 # NEXUS — Fieldnotes from a living city
 
+[![Quality gates](https://github.com/SamiBouakline/Nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/SamiBouakline/Nexus/actions/workflows/ci.yml)
+
 **A city is a system. Change one thing.** NEXUS is an urban systems research workbench combining a deterministic policy sandbox with public geographic data, heterogeneous mobility agents, environmental morphology indicators, reproducible experiments, and local-first project workspaces.
 
 > **Model boundary:** Meridian remains a synthetic city simulation. OpenStreetMap geometry is real mapped data, but it does not calibrate the synthetic population or indicator equations. Environmental indicators are morphology-derived proxies, and experiments are not calibrated real-world forecasts.
+
+## Architecture and methodology
+
+The implementation is documented in [the architecture guide](docs/ARCHITECTURE.md), with separate references for the [model](docs/MODEL.md), [research protocol](docs/RESEARCH_PROTOCOL.md), and [data ingestion](docs/DATA_INGESTION.md).
 
 ## Research capabilities
 
