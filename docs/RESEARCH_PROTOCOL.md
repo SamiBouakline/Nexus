@@ -104,3 +104,8 @@ For every reported experiment, preserve the model name/version, software commit,
 ## PostGIS job service protocol
 
 The optional spatial backend requires a provisioned PostGIS database, migration 001, server-only DATABASE_URL, separate API and worker tokens, and a protected external scheduler. Its first supported job is a geometry summary, not a full migration of all browser-side graph and simulation workloads. The job worker must be invoked through an authenticated scheduler. Deployment-level token authentication is not a substitute for per-user workspace authorization; do not expose tokens to browser code or public client routes.
+
+
+## Toronto municipal tree inventory interpretation
+
+When the study envelope intersects Toronto, the optional City of Toronto adapter returns counts of treed-area polygons and aerial/LiDAR-derived individual tree-point features intersecting the rectangular study envelope. These are source inventory counts, not area-weighted canopy fractions. Do not convert them into a percentage of canopy cover. The feature count is envelope-based, not clipped to a user-drawn study polygon, and tree-point omissions may occur in shadowed areas or near tall buildings. Outside Toronto, no municipal tree inventory is assumed. Preserve the source metadata and review maintenance dates and licence terms for each study.
