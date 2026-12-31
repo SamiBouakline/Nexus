@@ -57,7 +57,7 @@ export async function createResearchProvenance(
     }
   }
   if (!globalThis.crypto?.subtle) throw new Error('Secure SHA-256 provenance hashing is not available in this runtime.');
-  const payload = {
+  const payload: Omit<ResearchProvenance, 'manifestSha256'> = {
     schema: NEXUS_PROVENANCE_SCHEMA,
     modelName: input.modelName,
     modelVersion: input.modelVersion ?? NEXUS_MODEL_VERSION,
