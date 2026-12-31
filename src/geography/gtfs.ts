@@ -1,3 +1,6 @@
+import { applyRealtimeToConnections } from './gtfs-realtime';
+import type { TransitRealtimeSnapshot } from './gtfs-realtime';
+
 export interface TransitStop {
   id: string;
   name: string;
@@ -24,6 +27,10 @@ export interface TransitShape {
 
 export interface TransitConnection {
   tripId: string;
+  /** Original trips.txt identifier for headway instances, used to match realtime updates. */
+  sourceTripId?: string;
+  /** True when a non-exact frequency window is represented by deterministic headway boundaries. */
+  frequencyEstimated?: boolean;
   serviceId: string;
   routeId: string;
   fromStopId: string;
@@ -32,6 +39,25 @@ export interface TransitConnection {
   arrival: number;
   pickupAllowed: boolean;
   dropoffAllowed: boolean;
+}
+
+export interface TransitTransferRule {
+  fromStopId?: string;
+  toStopId?: string;
+  fromRouteId?: string;
+  toRouteId?: string;
+  fromTripId?: string;
+  toTripId?: string;
+  transferType: number;
+  minTransferTimeSeconds?: number;
+}
+
+export interface TransitFrequencyRule {
+  tripId: string;
+  startTime: number;
+  endTime: number;
+  headwaySeconds: number;
+  exactTimes: boolean;
 }
 
 export interface TransitCalendarRule {
@@ -63,6 +89,10 @@ export interface TransitFeed {
   shapes: TransitShape[];
   calendars: TransitCalendarRule[];
   exceptions: TransitServiceException[];
+  /** Parsed stop/route/trip transfer constraints; optional for legacy saved feeds. */
+  transferRules?: TransitTransferRule[];
+  /** Parsed headway windows; optional for legacy saved feeds. */
+  frequencyRules?: TransitFrequencyRule[];
   transferRulesPresent: boolean;
   frequenciesPresent: boolean;
   counts: {
@@ -336,8 +366,42 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
     exceptions.push({ serviceId, date, exceptionType });
   }
 
-  const frequencyTrips = new Set(frequencyRows.map((row) => row.trip_id).filter(Boolean));
-  if (frequencyTrips.size) warnings.push(frequencyTrips.size.toLocaleString() + ' frequency-based trips are not expanded into departures and are excluded from scheduled routing. A fixed timetable result may therefore omit headway-based service.');
+  const frequencyRules: TransitFrequencyRule[] = [];
+  for (const [index, row] of frequencyRows.entries()) {
+    const startTime = parseGtfsTime(row.start_time);
+    const endTime = parseGtfsTime(row.end_time);
+    const headwaySeconds = numeric(row.headway_secs);
+    const exactTimes = row.exact_times === '1';
+    if (!row.trip_id || !trips.has(row.trip_id) || startTime === null || endTime === null || endTime <= startTime ||
+        headwaySeconds === null || !Number.isInteger(headwaySeconds) || headwaySeconds <= 0 ||
+        (row.exact_times !== undefined && row.exact_times !== '' && !['0', '1'].includes(row.exact_times))) {
+      warnings.push('Invalid frequency row near frequencies.txt row ' + (index + 2) + ' was ignored.');
+      continue;
+    }
+    frequencyRules.push({ tripId: row.trip_id, startTime, endTime, headwaySeconds, exactTimes });
+  }
+  const transferRules: TransitTransferRule[] = [];
+  for (const [index, row] of transferRows.entries()) {
+    const transferType = numeric(row.transfer_type);
+    const minimum = numeric(row.min_transfer_time);
+    if (transferType === null || !Number.isInteger(transferType) || transferType < 0 || transferType > 5 ||
+        (!row.from_stop_id && !row.from_route_id && !row.from_trip_id) ||
+        (!row.to_stop_id && !row.to_route_id && !row.to_trip_id) ||
+        (minimum !== null && (!Number.isInteger(minimum) || minimum < 0))) {
+      warnings.push('Invalid transfer rule near transfers.txt row ' + (index + 2) + ' was ignored.');
+      continue;
+    }
+    transferRules.push({
+      ...(row.from_stop_id ? { fromStopId: row.from_stop_id } : {}),
+      ...(row.to_stop_id ? { toStopId: row.to_stop_id } : {}),
+      ...(row.from_route_id ? { fromRouteId: row.from_route_id } : {}),
+      ...(row.to_route_id ? { toRouteId: row.to_route_id } : {}),
+      ...(row.from_trip_id ? { fromTripId: row.from_trip_id } : {}),
+      ...(row.to_trip_id ? { toTripId: row.to_trip_id } : {}),
+      transferType,
+      ...(minimum !== null ? { minTransferTimeSeconds: minimum } : {}),
+    });
+  }
 
   const timesByTrip = new Map<string, Array<{ stopId: string; sequence: number; arrival: number; departure: number; pickup: number; dropoff: number }>>();
   const invalidTimeTripIds = new Set<string>();
@@ -371,52 +435,62 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
   const connections: TransitConnection[] = [];
   let skippedFrequencyTrips = 0;
   let invalidTrips = 0;
-  for (const [tripId, trip] of trips) {
-    if (frequencyTrips.has(tripId)) {
-      skippedFrequencyTrips += 1;
-      continue;
-    }
-    if (invalidTimeTripIds.has(tripId)) {
-      invalidTrips += 1;
-      continue;
-    }
-    const tripTimes = timesByTrip.get(tripId);
-    if (!tripTimes || tripTimes.length < 2) {
-      invalidTrips += 1;
-      continue;
-    }
-    tripTimes.sort((a, b) => a.sequence - b.sequence);
-    if (tripTimes.some((time, index) => index > 0 && (
-      time.sequence <= tripTimes[index - 1].sequence ||
-      time.arrival < tripTimes[index - 1].departure
-    ))) {
-      invalidTrips += 1;
-      continue;
-    }
-    for (let index = 0; index < tripTimes.length - 1; index += 1) {
-      const from = tripTimes[index];
-      const to = tripTimes[index + 1];
-      if (to.arrival < from.departure) {
-        invalidTrips += 1;
-        break;
-      }
+  let frequencyInstances = 0;
+  const maxFrequencyInstances = 50_000;
+  const addTripConnections = (
+    tripId: string,
+    trip: { routeId: string; serviceId: string },
+    tripTimes: Array<{ stopId: string; sequence: number; arrival: number; departure: number; pickup: number; dropoff: number }>,
+    shiftSeconds = 0,
+    instanceTripId = tripId,
+    frequencyEstimated = false,
+  ) => {
+    const shifted = tripTimes.map((time) => ({ ...time, arrival: time.arrival + shiftSeconds, departure: time.departure + shiftSeconds }));
+    for (let index = 0; index < shifted.length - 1; index += 1) {
+      const from = shifted[index];
+      const to = shifted[index + 1];
+      if (to.arrival < from.departure) { invalidTrips += 1; return; }
       connections.push({
-        tripId, serviceId: trip.serviceId, routeId: trip.routeId,
+        tripId: instanceTripId, sourceTripId: tripId, serviceId: trip.serviceId, routeId: trip.routeId,
         fromStopId: from.stopId, toStopId: to.stopId,
         departure: from.departure, arrival: to.arrival,
-        pickupAllowed: from.pickup !== 1,
-        dropoffAllowed: to.dropoff !== 1,
+        pickupAllowed: from.pickup !== 1, dropoffAllowed: to.dropoff !== 1,
+        ...(frequencyEstimated ? { frequencyEstimated: true } : {}),
       });
     }
-    if (connections.length > MAX_CONNECTIONS) throw new Error('This feed exceeds NEXUS’s ' + MAX_CONNECTIONS.toLocaleString() + ' scheduled-connection safety limit.');
+  };
+
+  for (const [tripId, trip] of trips) {
+    if (invalidTimeTripIds.has(tripId)) { invalidTrips += 1; continue; }
+    const tripTimes = timesByTrip.get(tripId);
+    if (!tripTimes || tripTimes.length < 2) { invalidTrips += 1; continue; }
+    tripTimes.sort((a, b) => a.sequence - b.sequence);
+    if (tripTimes.some((time, index) => index > 0 && (
+      time.sequence <= tripTimes[index - 1].sequence || time.arrival < tripTimes[index - 1].departure
+    ))) { invalidTrips += 1; continue; }
+
+    const rules = frequencyRules.filter((rule) => rule.tripId === tripId);
+    if (!rules.length) {
+      addTripConnections(tripId, trip, tripTimes);
+      continue;
+    }
+    const templateStart = tripTimes[0].departure;
+    for (const rule of rules) {
+      for (let departure = rule.startTime, instance = 0; departure < rule.endTime; departure += rule.headwaySeconds, instance += 1) {
+        frequencyInstances += 1;
+        if (frequencyInstances > maxFrequencyInstances) throw new Error('This feed exceeds NEXUS’s 50,000 expanded frequency-trip safety limit. Import a smaller service period or feed.');
+        addTripConnections(tripId, trip, tripTimes, departure - templateStart, tripId + '@frequency-' + departure + '-' + instance, !rule.exactTimes);
+      }
+    }
   }
+  if (connections.length > MAX_CONNECTIONS) throw new Error('This feed exceeds NEXUS’s ' + MAX_CONNECTIONS.toLocaleString() + ' scheduled-connection safety limit.');
   if (!connections.length) throw new Error('No routable scheduled connections were built. Check trip references, stop coordinates, and stop_times values.');
   connections.sort((a, b) => a.departure - b.departure || a.arrival - b.arrival || a.tripId.localeCompare(b.tripId));
 
   if (invalidStopTimeRows) warnings.push(invalidStopTimeRows.toLocaleString() + ' stop-time rows were invalid. Every affected trip was excluded entirely to avoid inventing a direct connection across a missing or invalid stop-time. GTFS stop-time interpolation is not currently implemented.');
   if (invalidTrips) warnings.push(invalidTrips.toLocaleString() + ' trips were excluded because they had fewer than two usable stops or non-monotonic stop sequences/times.');
-  if (transferRows.length) warnings.push('transfers.txt was detected but explicit stop-pair, timed-transfer and prohibited-transfer rules are not yet applied. The planner uses the selected global interchange buffer.');
-  if (frequencyRows.length && !frequencyTrips.size) warnings.push('frequencies.txt is present but no frequency trip identifiers could be read.');
+  if (transferRules.some((rule) => rule.transferType >= 4)) warnings.push('Transfer types 4 and 5 (in-seat transfer semantics) are retained in the feed but are not applied by the current solver.');
+  if (frequencyRules.some((rule) => !rule.exactTimes)) warnings.push('Some exact_times=0 frequency services are expanded at deterministic headway boundaries. These are headway-based estimates, not guaranteed departure times.');
   if (!shapeRows.length) warnings.push('No shapes.txt geometry was supplied. Stop-level timetable analysis is available; route lines cannot be drawn from this feed.');
 
   const shapePoints = new Map<string, Array<{ sequence: number; lon: number; lat: number }>>();
@@ -440,7 +514,7 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
   }
 
   if (connections.length > 500_000) warnings.push('Large timetable loaded. Schedule searches run over a substantial static connection table and may take several seconds.');
-  if (transferRows.length) warnings.push('Transfer rules note: fixed transfer buffers do not model station pathways, platform-specific changes, or accessibility routing.');
+  if (transferRules.length) warnings.push('Feed transfer rules are applied to matching stop/route/trip pairs. Station pathways, elevators and platform accessibility remain outside this schedule model.');
   if (OPTIONAL_FILES.some((name) => files[name]) === false) warnings.push('Optional GTFS tables such as shapes, calendar exceptions, transfers and frequencies may be absent; interpret coverage accordingly.');
 
   return {
@@ -458,6 +532,8 @@ function parseTextFiles(files: Record<string, string>, metadata: GtfsImportMetad
     shapes,
     calendars,
     exceptions,
+    transferRules,
+    frequencyRules,
     transferRulesPresent: transferRows.length > 0,
     frequenciesPresent: frequencyRows.length > 0,
     counts: {
@@ -621,6 +697,7 @@ export function findScheduledJourney(
   serviceDate: string,
   departureInput: string,
   transferBufferMinutes = 3,
+  realtime?: TransitRealtimeSnapshot | null,
 ): TransitJourney | null {
   if (originStopId === destinationStopId) throw new Error('Choose two different stops.');
   const origin = feed.stops.find((stop) => stop.id === originStopId);
@@ -639,8 +716,10 @@ export function findScheduledJourney(
   const labels = new Map<string, StopLabel>([[originStopId, { arrival: requestedDeparture, path: null }]]);
   const onboard = new Map<string, Map<string, JourneyPathNode>>();
   const transferBufferSeconds = transferBufferMinutes * 60;
+  const liveConnections = realtime ? applyRealtimeToConnections(feed.connections, realtime) : feed.connections;
+  const orderedConnections = [...liveConnections].sort((a, b) => a.departure - b.departure || a.arrival - b.arrival);
 
-  for (const connection of feed.connections) {
+  for (const connection of orderedConnections) {
     if (!services.has(connection.serviceId) || connection.departure < requestedDeparture) continue;
     let priorPath: JourneyPathNode | null = null;
     const onTrip = onboard.get(connection.fromStopId)?.get(connection.tripId);
@@ -648,7 +727,27 @@ export function findScheduledJourney(
     else {
       const label = labels.get(connection.fromStopId);
       if (!connection.pickupAllowed || !label) continue;
-      const minimumBoardingTime = label.path ? label.arrival + transferBufferSeconds : label.arrival;
+      let requiredTransferSeconds = transferBufferSeconds;
+      if (label.path) {
+        const previous = label.path.connection;
+        const matchingRules = (feed.transferRules ?? []).filter((rule) =>
+          (!rule.fromStopId || rule.fromStopId === previous.toStopId) &&
+          (!rule.toStopId || rule.toStopId === connection.fromStopId) &&
+          (!rule.fromRouteId || rule.fromRouteId === previous.routeId) &&
+          (!rule.toRouteId || rule.toRouteId === connection.routeId) &&
+          (!rule.fromTripId || rule.fromTripId === (previous.sourceTripId ?? previous.tripId)) &&
+          (!rule.toTripId || rule.toTripId === (connection.sourceTripId ?? connection.tripId)),
+        ).sort((a, b) => {
+          const specificity = (rule: TransitTransferRule) => Number(!!rule.fromStopId) + Number(!!rule.toStopId) + Number(!!rule.fromRouteId) + Number(!!rule.toRouteId) + Number(!!rule.fromTripId) + Number(!!rule.toTripId);
+          return specificity(b) - specificity(a);
+        });
+        const rule = matchingRules[0];
+        if (rule?.transferType === 3) continue;
+        if (rule?.transferType === 1) requiredTransferSeconds = 0;
+        else if (rule?.transferType === 2) requiredTransferSeconds = rule.minTransferTimeSeconds ?? transferBufferSeconds;
+        else if (rule && rule.transferType <= 2 && rule.minTransferTimeSeconds !== undefined) requiredTransferSeconds = rule.minTransferTimeSeconds;
+      }
+      const minimumBoardingTime = label.path ? label.arrival + requiredTransferSeconds : label.arrival;
       if (minimumBoardingTime > connection.departure) continue;
       priorPath = label.path;
     }
