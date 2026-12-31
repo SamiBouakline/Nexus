@@ -238,6 +238,43 @@ describe('scheduled connection scan', () => {
     expect(findScheduledJourney(feed, 'A', 'D', '2026-12-28', '08:30', 3)?.legs[0].tripId).toBe('bus-1');
   });
 
+  it('expands frequency windows at bounded headway boundaries and keeps approximate services labelled', async () => {
+    const feed = await parseGtfsTextFiles({
+      ...files,
+      'frequencies.txt': [
+        'trip_id,start_time,end_time,headway_secs,exact_times',
+        'bus-1,08:30:00,09:00:00,600,0',
+      ].join('\\n'),
+    }, { fileName: 'frequency-test.zip' });
+    expect(feed.counts.skippedFrequencyTrips).toBe(0);
+    expect(feed.connections.filter((item) => item.sourceTripId === 'bus-1')).toHaveLength(6);
+    expect(feed.connections.filter((item) => item.frequencyEstimated)).toHaveLength(6);
+    expect(feed.warnings.some((warning) => warning.includes('headway-based estimates'))).toBe(true);
+    const journey = findScheduledJourney(feed, 'A', 'C', '2026-12-28', '08:32', 0);
+    expect(journey?.legs[0].departure).toBe(8 * 3600 + 40 * 60);
+  });
+
+  it('applies timed and prohibited feed-specific transfer rules ahead of the global buffer', async () => {
+    const timed = await parseGtfsTextFiles({
+      ...files,
+      'transfers.txt': [
+        'from_stop_id,to_stop_id,transfer_type,min_transfer_time',
+        'B,B,1,',
+      ].join('\\n'),
+    }, { fileName: 'timed-transfer-test.zip' });
+    const timedJourney = findScheduledJourney(timed, 'A', 'D', '2026-12-28', '08:30', 6);
+    expect(timedJourney?.legs[1].departure).toBe(8 * 3600 + 47 * 60);
+
+    const prohibited = await parseGtfsTextFiles({
+      ...files,
+      'transfers.txt': [
+        'from_stop_id,to_stop_id,transfer_type,min_transfer_time',
+        'B,B,3,',
+      ].join('\\n'),
+    }, { fileName: 'prohibited-transfer-test.zip' });
+    expect(findScheduledJourney(prohibited, 'A', 'D', '2026-12-28', '08:30', 0)).toBeNull();
+  });
+
   it('returns no itinerary where service is inactive and rejects invalid requests', async () => {
     const feed = await makeFeed();
     expect(() => findScheduledJourney(feed, 'A', 'D', '2026-12-29', '08:30', 3)).toThrow(/no calendar service is active/i);
