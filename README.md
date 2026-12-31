@@ -38,7 +38,7 @@
 
 ## Run locally
 
-Requires Node.js 20.19+ or 22.12+ and npm.
+Requires Node.js 22.x and npm.
 
 ~~~bash
 npm install
@@ -60,10 +60,24 @@ Geographic extracts are requested only after the user starts a search. NEXUS dis
 
 ## Deployment
 
-Import SamiBouakline/Nexus into Vercel. The included vercel.json configures npm run build and the dist output directory. No environment variables are required.
+Import SamiBouakline/Nexus into Vercel. The included vercel.json configures npm run build and the dist output directory. The browser-only research workflow needs no credentials. Optional server-side transit and spatial services require environment variables documented in `.env.example` and `database/README.md`.
+
+
+## New research integrations
+
+- **Transit:** GTFS Schedule frequencies and feed-specific transfer rules (types 0–3) are parsed into the connection-scan planner. The optional GTFS-Realtime proxy accepts trip updates, vehicle positions and service alerts from server-configured HTTPS endpoints. Fresh matching trip updates adjust schedule connections and cancelled trips are removed from the search. Vehicle positions and alerts are currently informational; they do not change route choice.
+- **Walking:** selected GTFS stops are snapped to the nearest node incident to a pedestrian-eligible OSM edge. This is a straight-line station-to-network proximity diagnostic, not a full station pathway, entrance, transfer-footpath or door-to-door route.
+- **Environment:** the same-origin Open-Meteo adapter retrieves current modelled 2 m temperature, apparent temperature and CAMS air-quality fields at the active study-area centre. Independent point observations, including municipal canopy and land-surface-temperature records, can be imported with source, licence, timestamp and evidence-basis metadata.
+- **Empirical benchmarks:** the benchmark workbench imports matched predicted/observed travel-time CSV records for multiple cities, computes MAE, RMSE, signed bias and deterministic bootstrap intervals, and compares repeat runs.
+- **Reproducibility:** reports retain source vintages, model/dataset versions, seeds, fingerprints and a SHA-256 provenance manifest. See `docs/RESEARCH_PROTOCOL.md`.
+- **Spatial backend:** an opt-in PostGIS migration, authenticated job API and queue worker are included. The current deployment does not have a provisioned database or scheduler; browser IndexedDB remains the active workspace store until those services are configured.
+
+## Optional server configuration
+
+Copy the variable names in `.env.example` into the Vercel project environment settings as needed. Never use a `VITE_` prefix for database credentials or provider API keys. Follow `database/README.md` before enabling PostGIS endpoints. Open-Meteo public endpoints are used by default for weather and air-quality model products.
 
 ## Boundaries
 
-The synthetic Meridian engine is still a sandbox model. Its grid, initial population, business dynamics, policy response coefficients and indicators are not calibrated to a real city. OpenStreetMap routes do not contain live congestion or complete transit schedules. Environmental scores are comparative morphology proxies, not measured outcomes. The street overlays use per-way distance-weighted allocation and illustrative policy coefficients; the dashed candidate corridors are not proposed engineering designs or proof of a planned intervention. Network experiments use real mapped street geometry, but synthetic travellers are sampled using either a uniform baseline or an OSM building/amenity activity proxy. The proxy is not a population, employment or observed-trip model. Policy portfolios perturb assumed mode-choice utilities; they do not physically rebuild streets or simulate parcel-level land-use change. Route-overlap, travel speeds and behaviour are simplified assumptions; the transit mode does not use actual transit routes or schedules. Student-t intervals describe variability across the selected synthetic replicates, not uncertainty about a real city's outcomes. Inventory agreement is conditional on the supplied reference source and geometry rules; polygon checks are point-containment/boundary-distance tests, not area-overlap metrics. Observed walking-time validation requires independent measured observations. Workspace storage is browser-local; package export/import supports manual cross-device transfer, but cloud accounts and collaboration are not configured.
+The synthetic Meridian engine is still a sandbox model. Its grid, initial population, business dynamics, policy response coefficients and indicators are not calibrated to a real city. OpenStreetMap routes do not contain live congestion or complete transit schedules. GTFS-Realtime support depends on agency feeds configured on the server and matched trip IDs. Environmental morphology scores remain comparative proxies, not measured outcomes. The new weather and CAMS fields are model outputs; the observation importer preserves separately sourced instrument/satellite observations and does not silently blend them into morphology scores. The street overlays use per-way distance-weighted allocation and illustrative policy coefficients; the dashed candidate corridors are not proposed engineering designs or proof of a planned intervention. Network experiments use real mapped street geometry, but synthetic travellers are sampled using either a uniform baseline or an OSM building/amenity activity proxy. The proxy is not a population, employment or observed-trip model. Policy portfolios perturb assumed mode-choice utilities; they do not physically rebuild streets or simulate parcel-level land-use change. Route-overlap, travel speeds and behaviour are simplified assumptions; the transit mode in the synthetic scenario model still does not use actual transit routes or schedules; the separate GTFS planner handles timetable analysis. Student-t intervals describe variability across the selected synthetic replicates, not uncertainty about a real city's outcomes. Inventory agreement is conditional on the supplied reference source and geometry rules; polygon checks are point-containment/boundary-distance tests, not area-overlap metrics. Observed walking-time validation requires independent measured observations. Workspace storage is browser-local; package export/import supports manual cross-device transfer, but cloud accounts and collaboration are not configured.
 
 See docs/MODEL.md for model equations and assumptions, docs/RESEARCH_PROTOCOL.md for the real-network experimental design, and docs/ARCHITECTURE.md for system boundaries.
