@@ -229,7 +229,7 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
         } else {
           setRealtime(body);
           const ageMs = body.headerTimestamp ? Date.now() - body.headerTimestamp * 1000 : 0;
-          const stale = ageMs > 120_000;
+          const stale = !body.headerTimestamp || ageMs > 120_000;
           setRealtimeStatus(stale ? 'stale' : 'live');
           setRealtimeMessage((body.tripUpdates?.length ?? 0) + ' trip updates · ' +
             (body.vehiclePositions?.length ?? 0) + ' vehicle positions · ' +
