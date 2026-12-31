@@ -26,13 +26,13 @@ export function BenchmarkLaboratory() {
       const provenanceManifests = await Promise.all(reports.map((report) => createResearchProvenance({
         modelName: 'NEXUS empirical city travel-time benchmark',
         modelVersion: report.modelVersion,
-        softwareCommit: 'not embedded in this browser build',
+        softwareCommit: __NEXUS_COMMIT__,
         datasetFingerprint: report.inputFingerprint,
         baseSeed: report.baseSeed,
         settings: { city: report.city, mode: report.mode, sampleCount: report.sampleCount, metrics: JSON.stringify(report.metrics) },
         sources: [{
           name: report.source.name, url: report.source.url, licence: report.source.licence,
-          asOfDate: report.source.asOfDate, retrievedAt: report.generatedAt,
+          asOfDate: report.source.asOfDate,
         }],
       }, report.generatedAt)));
       saveJson({ schema: 'nexus-benchmark-suite/1.0', exportedAt: new Date().toISOString(), reports, comparisons, provenanceManifests });
