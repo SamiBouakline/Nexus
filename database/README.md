@@ -27,7 +27,7 @@ Submit `POST /api/spatial/jobs` with the API token and JSON:
 }
 ```
 
-The API accepts only Polygon/MultiPolygon GeoJSON, limits payloads to 2 MB and validates coordinate ranges and vertex counts before enqueueing. Poll the returned status URL with the API token. The worker claims one job atomically with `FOR UPDATE SKIP LOCKED`, repairs geometry with PostGIS, computes geodesic area/perimeter and returns centroid/envelope summaries. Failed jobs are retried up to five times.
+The API accepts only Polygon/MultiPolygon GeoJSON, limits payloads to 2 MB and validates coordinate ranges and vertex counts before enqueueing. Poll the returned status URL with the API token. The worker claims one job atomically with `FOR UPDATE SKIP LOCKED`, repairs geometry with PostGIS, computes geodesic area/perimeter and returns centroid/envelope summaries. Running jobs receive a 60-second lease; a later worker can reclaim an expired lease. Failed jobs are retried up to five times.
 
 ## Operational boundaries
 
