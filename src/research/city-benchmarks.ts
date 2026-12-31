@@ -30,6 +30,7 @@ export interface CityBenchmarkReport {
   source: BenchmarkSource;
   modelVersion: string;
   datasetVersion: string;
+  baseSeed: number;
   sampleCount: number;
   inputFingerprint: string;
   metrics: {
@@ -126,7 +127,8 @@ export function runCityBenchmark(input: CityBenchmarkInput, generatedAt = new Da
     city: input.city, mode: input.mode, source: input.source, modelVersion: input.modelVersion,
     datasetVersion: input.datasetVersion, observations: [...input.observations].sort((a, b) => a.id.localeCompare(b.id)),
   }));
-  const seed = (input.baseSeed ?? 20261231) ^ parseInt(inputFingerprint.slice(-8), 16);
+  const baseSeed = input.baseSeed ?? 20261231;
+  const seed = baseSeed ^ parseInt(inputFingerprint.slice(-8), 16);
   const mae = mean(absolute);
   const bias = mean(errors);
   const mapeValues = input.observations.filter((item) => item.observedMinutes > 0)
@@ -140,6 +142,7 @@ export function runCityBenchmark(input: CityBenchmarkInput, generatedAt = new Da
     source: { ...input.source },
     modelVersion: input.modelVersion,
     datasetVersion: input.datasetVersion,
+    baseSeed,
     sampleCount: input.observations.length,
     inputFingerprint,
     metrics: {
