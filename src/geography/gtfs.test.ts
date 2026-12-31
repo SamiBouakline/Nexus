@@ -244,7 +244,7 @@ describe('scheduled connection scan', () => {
       'frequencies.txt': [
         'trip_id,start_time,end_time,headway_secs,exact_times',
         'bus-1,08:30:00,09:00:00,600,0',
-      ].join('\\n'),
+      ].join('\n'),
     }, { fileName: 'frequency-test.zip' });
     expect(feed.counts.skippedFrequencyTrips).toBe(0);
     expect(feed.connections.filter((item) => item.sourceTripId === 'bus-1')).toHaveLength(6);
@@ -260,7 +260,7 @@ describe('scheduled connection scan', () => {
       'transfers.txt': [
         'from_stop_id,to_stop_id,transfer_type,min_transfer_time',
         'B,B,1,',
-      ].join('\\n'),
+      ].join('\n'),
     }, { fileName: 'timed-transfer-test.zip' });
     const timedJourney = findScheduledJourney(timed, 'A', 'D', '2026-12-28', '08:30', 6);
     expect(timedJourney?.legs[1].departure).toBe(8 * 3600 + 47 * 60);
@@ -270,7 +270,7 @@ describe('scheduled connection scan', () => {
       'transfers.txt': [
         'from_stop_id,to_stop_id,transfer_type,min_transfer_time',
         'B,B,3,',
-      ].join('\\n'),
+      ].join('\n'),
     }, { fileName: 'prohibited-transfer-test.zip' });
     expect(findScheduledJourney(prohibited, 'A', 'D', '2026-12-28', '08:30', 0)).toBeNull();
   });
