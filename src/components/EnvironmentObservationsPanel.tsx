@@ -5,6 +5,24 @@ import { parseEnvironmentalCsv, summarizeEnvironmentalObservations } from '../ge
 import type { EnvironmentalObservation } from '../geography/environment-observations';
 
 interface Props { dataset: GeoDataset | null; }
+interface TorontoTreeResponse {
+  available: boolean;
+  fetchedAt?: string;
+  treedAreaPolygons?: { intersectingFeatureCount: number; geometryType: string } | null;
+  treePoints?: { intersectingFeatureCount: number; geometryType: string } | null;
+  source?: {
+    publisher: string;
+    licence: string;
+    interpretation: string;
+    limitations: string;
+    dataPortal: string;
+    treePointPortal: string;
+  };
+  warnings?: string[];
+  error?: string;
+  reason?: string;
+}
+
 interface ProviderPayload {
   fetchedAt?: string;
   weather?: { current?: Record<string, unknown>; current_units?: Record<string, string> } | null;
@@ -46,6 +64,7 @@ function valueLine(record: Record<string, unknown> | undefined, units: Record<st
 
 export function EnvironmentObservationsPanel({ dataset }: Props) {
   const [provider, setProvider] = useState<ProviderPayload | null>(null);
+  const [municipalTrees, setMunicipalTrees] = useState<TorontoTreeResponse | null>(null);
   const [providerState, setProviderState] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
   const [observations, setObservations] = useState<EnvironmentalObservation[]>([]);
   const [importError, setImportError] = useState('');
@@ -70,6 +89,26 @@ export function EnvironmentObservationsPanel({ dataset }: Props) {
       });
     return () => controller.abort();
   }, [dataset?.center?.lat, dataset?.center?.lon, dataset?.place]);
+
+  useEffect(() => {
+    if (!dataset) { setMunicipalTrees(null); return; }
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      west: String(dataset.bounds.west), south: String(dataset.bounds.south),
+      east: String(dataset.bounds.east), north: String(dataset.bounds.north),
+    });
+    fetch('/api/environment/toronto-trees?' + query.toString(), { signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json() as TorontoTreeResponse;
+        if (!response.ok) throw new Error(body.error || 'Municipal tree inventory query failed.');
+        return body;
+      })
+      .then((body) => { if (!controller.signal.aborted) setMunicipalTrees(body); })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setMunicipalTrees({ available: false, error: error instanceof Error ? error.message : 'Municipal tree data unavailable.' });
+      });
+    return () => controller.abort();
+  }, [dataset?.bounds?.west, dataset?.bounds?.south, dataset?.bounds?.east, dataset?.bounds?.north, dataset?.place]);
 
   const inArea = useMemo(() => observations.filter((item) => dataset &&
     item.longitude >= dataset.bounds.west && item.longitude <= dataset.bounds.east &&
@@ -115,6 +154,18 @@ export function EnvironmentObservationsPanel({ dataset }: Props) {
         <article><Wind size={15} /><small>US AQI</small><b>{valueLine(airCurrent, airUnits, 'us_aqi')}</b><span>Model-derived index</span></article>
       </div>
       {provider?.error && <p className="environment-observations-warning"><AlertTriangle size={14} /> {provider.error}</p>}
+      {municipalTrees?.available && municipalTrees.source && <div className="toronto-tree-inventory">
+        <div className="toronto-tree-inventory-head"><b>Toronto municipal treed-area inventory</b><small>TOPographic feature service · Open Government Licence - Toronto</small></div>
+        <div className="toronto-tree-metrics">
+          <span><b>{municipalTrees.treedAreaPolygons?.intersectingFeatureCount?.toLocaleString() ?? '—'}</b><small>TREED-AREA POLYGONS</small></span>
+          <span><b>{municipalTrees.treePoints?.intersectingFeatureCount?.toLocaleString() ?? '—'}</b><small>TREE POINT FEATURES</small></span>
+        </div>
+        <p>{municipalTrees.source.interpretation}</p>
+        <small>{municipalTrees.source.limitations}</small>
+        <div className="toronto-tree-links"><a href={municipalTrees.source.dataPortal} target="_blank" rel="noreferrer">Treed-area dataset</a><a href={municipalTrees.source.treePointPortal} target="_blank" rel="noreferrer">Tree-point dataset</a></div>
+        {municipalTrees.fetchedAt && <small>Queried {new Date(municipalTrees.fetchedAt).toLocaleString()} · counts intersecting the active bounding envelope, not a canopy coverage percentage.</small>}
+      </div>}
+      {municipalTrees?.error && <p className="environment-observations-warning">{municipalTrees.error}</p>}
       {provider?.warnings?.map((warning) => <p className="environment-observations-warning" key={warning}>{warning}</p>)}
       <div className="environment-provenance">
         <span><b>Weather:</b> {provider?.provenance?.weather?.interpretation ?? 'No provider payload yet.'}</span>
