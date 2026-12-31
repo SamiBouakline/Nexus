@@ -3,6 +3,8 @@ import { Activity, AlertTriangle, ArrowDownToLine, CalendarDays, CheckCircle2, C
 import type { GeoDataset } from '../geography/openstreetmap';
 import { describeTransitRouteType, formatGtfsClock } from '../geography/gtfs';
 import type { TransitFeed, TransitJourney } from '../geography/gtfs';
+import type { TransitRealtimeSnapshot } from '../geography/gtfs-realtime';
+import { estimateTransitStopWalkingAccess } from '../geography/transit-walking';
 
 interface Props { dataset: GeoDataset | null; feed: TransitFeed | null; onFeedChange: (feed: TransitFeed | null) => void; }
 
@@ -183,12 +185,15 @@ function JourneyResult({ journey, feed, exportReport }: {
         </article>;
       })}
     </div>
-    <p className="transit-result-note">A timetable-derived itinerary from this static GTFS snapshot. It excludes live vehicle positions, realtime delays, fare optimisation, and feed-specific transfer rules. Times are interpreted in the agency service-day clock; values after midnight may be shown as +1d.</p>
+    <p className="transit-result-note">{journey.realtimeApplied ? 'Realtime trip-delay updates were applied to matching trip identifiers at query time. ' : 'This itinerary uses the static schedule baseline. '}Vehicle positions and alerts are retrieved separately and do not alter route choice. Times are interpreted in the agency service-day clock; values after midnight may be shown as +1d.</p>
   </section>;
 }
 
 export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
   const [busy, setBusy] = useState(false);
+  const [realtime, setRealtime] = useState<TransitRealtimeSnapshot | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<'idle' | 'loading' | 'live' | 'stale' | 'not-configured' | 'unavailable'>('idle');
+  const [realtimeMessage, setRealtimeMessage] = useState('');
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [journeyError, setJourneyError] = useState('');
@@ -204,6 +209,44 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
   const workerFeedIdentityRef = useRef('');
 
   const feedIdentity = (value: TransitFeed) => value.metadata.sha256 + '|' + value.metadata.fileName + '|' + value.metadata.importedAt;
+
+  useEffect(() => {
+    if (!feed) { setRealtime(null); setRealtimeStatus('idle'); setRealtimeMessage('Import a static feed to pair it with realtime trip updates.'); return; }
+    let stopped = false;
+    let timer: number | undefined;
+    const refresh = async () => {
+      if (!stopped) setRealtimeStatus((current) => current === 'live' ? 'live' : 'loading');
+      try {
+        const response = await fetch('/api/transit/realtime', { headers: { Accept: 'application/json' } });
+        const body = await response.json() as TransitRealtimeSnapshot & { error?: string; warnings?: string[] };
+        if (stopped) return;
+        if (response.status === 503) {
+          setRealtime(null); setRealtimeStatus('not-configured');
+          setRealtimeMessage(body.error ?? 'No realtime provider has been configured for this deployment.');
+        } else if (!response.ok) {
+          setRealtime(null); setRealtimeStatus('unavailable');
+          setRealtimeMessage(body.error ?? 'Realtime provider request failed.');
+        } else {
+          setRealtime(body);
+          const ageMs = body.headerTimestamp ? Date.now() - body.headerTimestamp * 1000 : 0;
+          const stale = ageMs > 120_000;
+          setRealtimeStatus(stale ? 'stale' : 'live');
+          setRealtimeMessage((body.tripUpdates?.length ?? 0) + ' trip updates · ' +
+            (body.vehiclePositions?.length ?? 0) + ' vehicle positions · ' +
+            (body.alerts?.length ?? 0) + ' service alerts' +
+            (body.warnings?.length ? ' · ' + body.warnings.join(' ') : ''));
+        }
+      } catch (cause) {
+        if (stopped) return;
+        setRealtimeStatus('unavailable');
+        setRealtimeMessage(cause instanceof Error ? cause.message : 'Realtime feed could not be reached.');
+      } finally {
+        if (!stopped) timer = window.setTimeout(refresh, 30_000);
+      }
+    };
+    void refresh();
+    return () => { stopped = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [feed?.metadata.sha256, feed?.metadata.fileName]);
 
   const bindWorker = (worker: Worker) => {
     workerRef.current = worker;
@@ -290,6 +333,12 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
     setJourneyError('');
   }, [feed, dataset?.center?.lat, dataset?.center?.lon]);
 
+  const realtimeActive = realtimeStatus === 'live' ? realtime : null;
+  const selectedOriginStop = feed?.stops.find((stop) => stop.id === originId) ?? null;
+  const selectedDestinationStop = feed?.stops.find((stop) => stop.id === destinationId) ?? null;
+  const originWalkingAccess = useMemo(() => selectedOriginStop ? estimateTransitStopWalkingAccess(dataset, selectedOriginStop) : null, [dataset, selectedOriginStop]);
+  const destinationWalkingAccess = useMemo(() => selectedDestinationStop ? estimateTransitStopWalkingAccess(dataset, selectedDestinationStop) : null, [dataset, selectedDestinationStop]);
+
   const routeTypeCounts = useMemo(() => {
     const counts = new Map<number, number>();
     for (const route of feed?.routes ?? []) counts.set(route.type, (counts.get(route.type) ?? 0) + 1);
@@ -366,6 +415,7 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
       serviceDate,
       departureTime,
       transferBufferMinutes: transferBuffer,
+      realtime: realtimeActive,
     });
   };
 
@@ -380,7 +430,9 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
       query: { serviceDate, departureTime, transferBufferMinutes: transferBuffer, originStopId: originId, destinationStopId: destinationId },
       journey,
       feedWarnings: feed.warnings,
-      method: 'Earliest-arrival Connection Scan Algorithm over active static GTFS service connections. Walking access/egress, fares, frequency expansion, live updates and feed-specific transfer rules are not included.',
+      realtimeSnapshot: realtimeActive,
+      walkingAccess: { origin: originWalkingAccess, destination: destinationWalkingAccess },
+      method: 'Earliest-arrival Connection Scan Algorithm with supported frequency expansion and stop/route/trip transfer constraints. GTFS-Realtime trip delay overlays are applied when fresh and trip identifiers match. OSM proximity provides straight-line stop-to-pedestrian-network connectors, not complete station pathways or door-to-door routing.',
     });
   };
 
@@ -402,6 +454,12 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
         <p>Import an agency-published GTFS Schedule feed and interrogate actual stop sequences, service calendars and scheduled departures. Timetables are evaluated separately from the OSM street graph.</p>
       </div>
       <div className="transit-lab-stamp"><TrainFront size={18} /><span>GTFS<br />SCHEDULE</span></div>
+    </div>
+
+    <div className={'transit-realtime-panel ' + realtimeStatus}>
+      <div><b>02 / GTFS-Realtime operations</b><small>TRIP UPDATES · VEHICLE POSITIONS · SERVICE ALERTS · 30 S POLL</small></div>
+      <strong>{realtimeStatus === 'live' ? 'LIVE' : realtimeStatus === 'stale' ? 'STALE' : realtimeStatus === 'not-configured' ? 'NOT CONFIGURED' : realtimeStatus === 'loading' ? 'CONNECTING' : realtimeStatus === 'unavailable' ? 'UNAVAILABLE' : 'WAITING'}</strong>
+      <span>{realtimeMessage}</span>
     </div>
 
     <div className="transit-import-panel">
@@ -461,14 +519,22 @@ export function TransitResearchLab({ dataset, feed, onFeedChange }: Props) {
         </div>
         <p className="transit-clock-note">GTFS allows service times beyond 24:00. Enter 25:15 for 1:15 AM on the following civil day. The service date remains the day on which that service began.</p>
         {journeyError && <p className="transit-error" role="alert"><AlertTriangle size={14} /> {journeyError}</p>}
-        {journey && <JourneyResult journey={journey} feed={feed} exportReport={exportReport} />}
+        {journey && <>
+          <JourneyResult journey={journey} feed={feed} exportReport={exportReport} />
+          <div className="transit-walking-connectors">
+            <b>OSM pedestrian-network station connectors</b>
+            <span>Origin / {selectedOriginStop?.name}: {originWalkingAccess?.snapDistanceMeters === null || !originWalkingAccess ? '—' : originWalkingAccess.snapDistanceMeters.toFixed(0) + ' m'} · {originWalkingAccess?.status ?? 'unavailable'}</span>
+            <span>Destination / {selectedDestinationStop?.name}: {destinationWalkingAccess?.snapDistanceMeters === null || !destinationWalkingAccess ? '—' : destinationWalkingAccess.snapDistanceMeters.toFixed(0) + ' m'} · {destinationWalkingAccess?.status ?? 'unavailable'}</span>
+            <small>These are straight-line snaps from GTFS stop coordinates to the nearest node incident to an OSM pedestrian edge. They are proximity diagnostics, not verified station entrances, platform pathways or full walking access/egress routes.</small>
+          </div>
+        </>}
       </div>
 
       {feed.warnings.length > 0 && <details className="transit-warnings">
         <summary><AlertTriangle size={14} /> Import limitations & validation notes <b>{feed.warnings.length}</b></summary>
         <ul>{feed.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
       </details>}
-      <div className="transit-method-note"><b>MODEL CONTRACT</b><span>Static scheduled service only. NEXUS does not infer live vehicle positions, delays, occupancy, fare eligibility, wheelchair pathway continuity, or complete first/last-mile walking time from this feed. Trips listed in frequencies.txt are excluded rather than treated as fixed departures. Explicit transfers.txt rules are reported but not enforced; the chosen global transfer buffer is used instead.</span></div>
+      <div className="transit-method-note"><b>MODEL CONTRACT</b><span>GTFS Schedule remains the static service baseline. Fresh matching GTFS-Realtime trip updates adjust the searched connections; vehicle positions and alerts are retrieved separately and do not alter path choice. exact_times=0 frequency services are represented at deterministic headway boundaries and must be interpreted as estimates. Transfer types 0–3 are applied; in-seat types 4–5 remain unsupported. OSM stop connectors are straight-line proximity snaps, not full first/last-mile walking routes. No fares or station pathway/elevator graph is modelled.</span></div>
     </>}
   </section>;
 }
