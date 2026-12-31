@@ -161,3 +161,8 @@ The existing spatial environment layer remains a comparative OSM morphology prox
 ## Spatial backend and benchmark methods
 
 The optional PostGIS backend stores versioned geometry, source metadata and a durable spatial job queue. Geometry-summary jobs run with PostGIS validity repair and geography-based area/perimeter operations. The current database integration is an opt-in service foundation; no DB credentials, migration or scheduler are configured by the checked-in client deployment. City benchmark metrics use matched independent records and calculate MAE, RMSE, signed bias, median absolute error and seeded percentile bootstrap intervals. The confidence intervals reflect resampling within the provided observations and do not remove measurement error, sampling bias or cross-city definition differences. Provenance manifests use canonical JSON and SHA-256 to bind the model version, software revision, dataset fingerprint, seed, settings and cited source records.
+
+
+## Municipal tree inventory integration
+
+For Toronto study envelopes only, the municipal inventory adapter reports counts from the City's treed-area polygon and physical tree-point layers. These are feature counts within a rectangular bounding envelope, not a clipped tree-canopy area fraction. The point layer represents aerial/LiDAR-derived inventory features and may omit trees in shadowed areas or near tall buildings. It is kept separate from satellite-derived canopy percentage and from the OSM morphology proxy. See DATA_INGESTION.md for source references and metadata requirements.
