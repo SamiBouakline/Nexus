@@ -1,5 +1,6 @@
 import { findScheduledJourney, importGtfsZip } from '../geography/gtfs';
 import type { GtfsImportMetadata, TransitFeed, TransitJourney } from '../geography/gtfs';
+import type { TransitRealtimeSnapshot } from '../geography/gtfs-realtime';
 
 type RequestMessage =
   | { type: 'parse-gtfs'; buffer: ArrayBuffer; metadata: GtfsImportMetadata }
@@ -11,6 +12,7 @@ type RequestMessage =
       serviceDate: string;
       departureTime: string;
       transferBufferMinutes: number;
+      realtime?: TransitRealtimeSnapshot | null;
     };
 
 type ResponseMessage =
@@ -59,6 +61,7 @@ workerScope.onmessage = async (event) => {
         message.serviceDate,
         message.departureTime,
         message.transferBufferMinutes,
+        message.realtime ?? null,
       );
       workerScope.postMessage({ type: 'journey', journey });
     } catch (error) {

@@ -82,4 +82,30 @@ A high precision, recall or F1 value means agreement with the selected reference
 
 ### Limitations to record
 
-The current planner does not expand frequencies.txt, apply transfers.txt, compute footpaths between nearby stops, enforce pathways or elevator availability, optimise fares, or consume GTFS-Realtime. The global transfer buffer is an analysis parameter, not a representation of each interchange. The parsed feed is saved as part of a local workspace and included in portable `.nexus.json` packages up to the 100 MB export/import limit. Preserve the original source ZIP separately for archival and source verification. These constraints must accompany any exported interpretation.
+The planner expands frequencies.txt into bounded connection instances. exact_times=1 departures are treated as exact, while exact_times=0 uses deterministic headway boundaries as an estimate, not an agency-promised time. Matching transfers.txt types 0–3 are applied; types 4–5 are not. Fresh GTFS-Realtime trip updates can shift/cancel matching schedule connections when the trip ID matches and feed header timestamp is within two minutes. Vehicle positions and service alerts are collected but are not integrated into route choice. The stop-to-OSM connector display is a straight-line proximity snap from stop coordinate to a pedestrian-eligible street node, not a verified platform/entrance pathway or complete first/last-mile/transfer footpath. The model does not implement fares, accessibility pathways/elevators, trip modifications, added trips or a complete agency timezone/DST conversion. The parsed static feed remains included in saved local workspaces and portable packages. Preserve the original static ZIP and the realtime snapshots alongside reports for archival and independent reproduction.
+
+
+## Environmental data protocol
+
+1. Record the study centre coordinate and the Open-Meteo retrieval timestamp for each API request.
+2. Preserve the weather and air-quality provenance response with its provider URL and stated basis. Current 2 m temperature/apparent-temperature fields and CAMS pollutant concentrations/AQI are model products, not direct sensor observations.
+3. Import independent point data using the environmental CSV schema: `id,variable,value,unit,latitude,longitude,observed_at,source,basis,source_url,licence`. Supported variables include temperature, apparent temperature, land-surface temperature, PM2.5, PM10, nitrogen dioxide, ozone and tree-canopy percentage.
+4. Do not merge `modelled`, `reanalysis`, `satellite-derived` and `instrument-observed` evidence classes without an explicit harmonization protocol. Record spatial resolution, temporal coverage, measurement method and uncertainty in the source documentation.
+5. The current panel summarizes point records inside the active study bounds. It does not perform raster reprojection, surface interpolation, sensor bias correction or canopy polygon area estimation.
+
+## Multi-city empirical benchmark protocol
+
+Use the benchmark CSV template and include one row for each independently matched trip or reference record. Required columns: `city,observation_id,mode,predicted_minutes,observed_minutes,source_name,source_url,licence,as_of_date,model_version,dataset_version`. Each city/mode group must use consistent source and model metadata. IDs must be unique and predictions/observations expressed in minutes with observed times greater than zero. The suite computes MAE, RMSE, signed bias, median absolute error, MAPE and seeded percentile-bootstrap intervals for MAE and bias. Keep the matching key, trip-time window, route definition, sampling design, source version and data licence with the exported JSON. Cross-city ranking is not justified unless the reference definitions, modes, time periods and sampling designs are comparable.
+
+## Reproducibility manifest
+
+For every reported experiment, preserve the model name/version, software commit, dataset fingerprint, random seed, model settings, source URLs/licences/as-of dates/retrieval times, and any source content hashes. The provenance module emits a canonical SHA-256 manifest. Compare repeat runs only after verifying data fingerprints, algorithm versions, model settings and seeds; retain the full report rather than only the aggregate deltas.
+
+## PostGIS job service protocol
+
+The optional spatial backend requires a provisioned PostGIS database, migration 001, server-only DATABASE_URL, separate API and worker tokens, and a protected external scheduler. Its first supported job is a geometry summary, not a full migration of all browser-side graph and simulation workloads. The job worker must be invoked through an authenticated scheduler. Deployment-level token authentication is not a substitute for per-user workspace authorization; do not expose tokens to browser code or public client routes.
+
+
+## Toronto municipal tree inventory interpretation
+
+When the study envelope intersects Toronto, the optional City of Toronto adapter returns counts of treed-area polygons and aerial/LiDAR-derived individual tree-point features intersecting the rectangular study envelope. These are source inventory counts, not area-weighted canopy fractions. Do not convert them into a percentage of canopy cover. The feature count is envelope-based, not clipped to a user-drawn study polygon, and tree-point omissions may occur in shadowed areas or near tall buildings. Outside Toronto, no municipal tree inventory is assumed. Preserve the source metadata and review maintenance dates and licence terms for each study.

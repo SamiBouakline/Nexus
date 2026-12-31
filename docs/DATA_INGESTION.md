@@ -58,3 +58,21 @@ References:
 Invalid coordinates and duplicate OSM element IDs are discarded. Features without supported tags or valid geometry are ignored. Road ways are converted into directed edges using OSM one-way tags; routes use the imported geometry, not live traffic or transit data.
 
 Displayed map data and GeoJSON exports must retain © OpenStreetMap contributors attribution. OpenStreetMap data is available under the Open Database License (ODbL). Review current source policies before increasing query frequency or changing providers.
+
+
+## Environmental and realtime providers
+
+The Open-Meteo server adapter uses the Forecast API for current weather-model fields and the Air Quality API for CAMS model concentrations/indices at the active study-area centre. The adapter intentionally records the provider basis as modelled and keeps it separate from local sensor observations. Independent canopy, land-surface-temperature and pollutant-monitor records can be imported with `src/geography/environment-observations.ts`; its CSV schema is documented in `docs/RESEARCH_PROTOCOL.md`.
+
+GTFS-Realtime endpoints are configured only through the server environment variables in `.env.example`. The server decodes Protocol Buffer feeds using the official JavaScript GTFS-Realtime bindings, enforces HTTPS and a 5 MB response ceiling, and returns normalized trip updates, vehicle positions, alerts and feed warnings. No provider URL or API key is accepted from browser input.
+
+
+## City of Toronto municipal tree inventory
+
+For study envelopes intersecting Toronto's municipal coverage, `api/environment/toronto-trees.ts` queries the City of Toronto ArcGIS MapServer topographic mapping layers:
+- Layer 9: treed-area polygons.
+- Layer 10: individual tree-point features.
+
+The endpoint uses the active WGS84 study-area bounding envelope and returns feature counts, source metadata and attribution. It does not download polygon geometries, calculate a clipped canopy area fraction, or imply that every public/private/natural-area tree is captured. Tree-point data is based on aerial imagery/LiDAR interpretation and may omit shadowed locations or features near tall buildings. The UI therefore labels these as inventory counts, not a canopy percentage. Outside Toronto coverage, this adapter returns an explicit unavailable response; it is not extrapolated to other cities.
+
+Official source records: [Topographic Mapping – Treed Area](https://open.toronto.ca/dataset/topographic-mapping-treed-area/) and [Topographic Mapping – Physical Location of Trees](https://open.toronto.ca/dataset/topographic-mapping-physical-location-of-trees/). Review their current metadata, maintenance dates and Open Government Licence – Toronto terms before publication.

@@ -5,6 +5,7 @@ import {
   formatUrbanReportCsv,
   formatUrbanReportMarkdown,
 } from '../research/urban-experiment';
+import { compareExperimentSnapshots, createResearchProvenance, NEXUS_MODEL_VERSION } from '../research/provenance';
 import type {
   NetworkExperimentReport,
   NetworkExperimentOptions,
@@ -57,6 +58,7 @@ export function NetworkResearchLab({ dataset }: Props) {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState<NetworkExperimentReport | null>(null);
+  const [baselineReport, setBaselineReport] = useState<NetworkExperimentReport | null>(null);
   const workerRef = useRef<Worker | null>(null);
 
   useEffect(() => () => {
@@ -68,6 +70,26 @@ export function NetworkResearchLab({ dataset }: Props) {
     () => report?.scenarios.find((scenario) => scenario.id === 'integrated') ?? null,
     [report],
   );
+  const baselineIntegrated = useMemo(
+    () => baselineReport?.scenarios.find((scenario) => scenario.id === 'integrated') ?? null,
+    [baselineReport],
+  );
+  const experimentComparison = useMemo(() => {
+    if (!baselineReport || !report || !baselineIntegrated || !integrated) return [];
+    const values = (scenario: NetworkScenarioResult) => Object.fromEntries(
+      Object.entries(scenario.metrics).map(([key, summary]) => [key, (summary as { mean: number }).mean]),
+    );
+    return compareExperimentSnapshots(
+      {
+        id: baselineReport.generatedAt, label: 'Saved baseline', modelVersion: NEXUS_MODEL_VERSION,
+        datasetFingerprint: baselineReport.dataset.fingerprint, metrics: values(baselineIntegrated),
+      },
+      {
+        id: report.generatedAt, label: 'Current run', modelVersion: NEXUS_MODEL_VERSION,
+        datasetFingerprint: report.dataset.fingerprint, metrics: values(integrated),
+      },
+    );
+  }, [baselineReport, report, baselineIntegrated, integrated]);
 
   const runStudy = () => {
     if (!dataset || running) return;
@@ -104,9 +126,47 @@ export function NetworkResearchLab({ dataset }: Props) {
     worker.postMessage({ type: 'run-network-study', dataset, options });
   };
 
-  const exportJson = () => {
+  const exportJson = async () => {
     if (!report) return;
-    downloadFile('nexus-network-study-' + slugify(report.dataset.place) + '.json', JSON.stringify(report, null, 2), 'application/json');
+    try {
+      const provenance = await createResearchProvenance({
+        modelName: 'NEXUS network policy experiment',
+        modelVersion: NEXUS_MODEL_VERSION,
+        softwareCommit: __NEXUS_COMMIT__,
+        datasetFingerprint: report.dataset.fingerprint,
+        baseSeed: report.settings.baseSeed,
+        settings: {
+          replicates: report.settings.replicates,
+          agentsPerReplicate: report.settings.agentsPerReplicate,
+          demandSamplingModel: report.settings.demandSamplingModel,
+          policyResponse: report.settings.policyResponse,
+          congestionResponse: report.settings.congestionResponse,
+          assumedCarSpeedKph: report.settings.assumedCarSpeedKph,
+          assumedTransitSpeedKph: report.settings.assumedTransitSpeedKph,
+          assumedWalkSpeedKph: report.settings.assumedWalkSpeedKph,
+        },
+        sources: [{
+          name: 'OpenStreetMap contributors',
+          url: 'https://www.openstreetmap.org/copyright',
+          licence: 'Open Database Licence (ODbL)',
+          asOfDate: report.dataset.loadedAt.slice(0, 10),
+          retrievedAt: report.dataset.loadedAt,
+        }],
+      });
+      const payload = {
+        ...report, modelVersion: NEXUS_MODEL_VERSION, provenance,
+        baselineComparison: baselineReport ? {
+          baselineGeneratedAt: baselineReport.generatedAt,
+          baselineDatasetFingerprint: baselineReport.dataset.fingerprint,
+          currentDatasetFingerprint: report.dataset.fingerprint,
+          sameDataset: baselineReport.dataset.fingerprint === report.dataset.fingerprint,
+          integratedScenarioMetricDeltas: experimentComparison,
+        } : null,
+      };
+      downloadFile('nexus-network-study-' + slugify(report.dataset.place) + '.json', JSON.stringify(payload, null, 2), 'application/json');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create the reproducibility manifest.');
+    }
   };
 
   const exportMarkdown = () => {
@@ -273,6 +333,27 @@ export function NetworkResearchLab({ dataset }: Props) {
           <small className="network-zone-count">≈ {zone.trips} trips / replicate</small>
         </article>)}</div>
       </div>
+
+      <section className="network-experiment-comparison">
+        <div className="network-section-title"><span>05</span><div><b>Experiment-to-experiment comparison</b><small>INTEGRATED POLICY PACKAGE · SEPARATE SEEDED RUNS</small></div></div>
+        <div className="network-experiment-compare-controls">
+          <button className="workspace-secondary-action" onClick={() => setBaselineReport(report)}>Set current run as comparison baseline</button>
+          <button className="workspace-secondary-action" disabled={!baselineReport} onClick={() => setBaselineReport(null)}>Clear baseline</button>
+          {baselineReport && <small>Baseline captured {new Date(baselineReport.generatedAt).toLocaleString()} · dataset {baselineReport.dataset.fingerprint}</small>}
+        </div>
+        {baselineReport && experimentComparison.length > 0 ? <>
+          {baselineReport.dataset.fingerprint !== report.dataset.fingerprint && <p className="network-comparison-warning">The baseline uses a different OSM dataset fingerprint. These differences are descriptive, not a controlled estimate of the effect of changed model settings alone.</p>}
+          <div className="network-result-table-wrap">
+            <table className="network-result-table compact">
+              <thead><tr><th>Integrated metric</th><th>Baseline</th><th>Current</th><th>Δ</th></tr></thead>
+              <tbody>{experimentComparison.map((item) => <tr key={item.metric}>
+                <td><b>{item.metric}</b></td><td>{item.baseline.toFixed(3)}</td><td>{item.comparison.toFixed(3)}</td>
+                <td>{item.absoluteDelta > 0 ? '+' : ''}{item.absoluteDelta.toFixed(3)}{item.percentDelta === null ? '' : ' (' + (item.percentDelta > 0 ? '+' : '') + item.percentDelta.toFixed(1) + '%)'}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </> : <p className="network-caption">Capture one run as the baseline, then run the experiment again. The comparison reports changes in integrated-package metrics and preserves both input fingerprints.</p>}
+      </section>
 
       <div className="network-report-footer">
         <div><ShieldCheck size={16} /><span><b>Reproducible research record</b><small>Dataset fingerprint, OSM counts, random seed, settings, replicate metrics, matched deltas, sensitivity sweeps and methodology are embedded in the JSON report.</small></span></div>
