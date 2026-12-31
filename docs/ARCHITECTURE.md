@@ -78,7 +78,7 @@ Frequency windows are expanded into deterministic connection instances with a 50
 
 ## Environmental evidence services
 
-api/environment/observations.ts proxies Open-Meteo weather and CAMS air-quality model products for the study-area centre. All returned provider values are labelled modelled; they are not represented as street-level sensor readings. src/geography/environment-observations.ts validates point CSVs with explicit variable, unit, source, licence, timestamp and evidence-basis fields. The observation panel keeps those imported values separate from the existing OSM morphology proxies. No global canopy inventory or land-surface-temperature raster provider is configured by default; those measurements must be imported from a city/agency/satellite source.
+api/environment/observations.ts proxies Open-Meteo weather and CAMS air-quality model products for the study-area centre. api/environment/toronto-trees.ts conditionally queries City of Toronto MapServer layers 9 (treed-area polygons) and 10 (tree-point features) for overlapping WGS84 study envelopes; it reports municipal feature counts, not canopy-area percentages. All returned provider values are labelled modelled; they are not represented as street-level sensor readings. src/geography/environment-observations.ts validates point CSVs with explicit variable, unit, source, licence, timestamp and evidence-basis fields. The observation panel keeps those imported values separate from the existing OSM morphology proxies. No global canopy inventory or land-surface-temperature raster provider is configured by default; those measurements must be imported from a city/agency/satellite source.
 
 ## Empirical benchmark and provenance architecture
 
