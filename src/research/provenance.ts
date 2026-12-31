@@ -6,7 +6,7 @@ export interface ResearchSourceRecord {
   url: string;
   licence: string;
   asOfDate?: string;
-  retrievedAt: string;
+  retrievedAt?: string;
   contentHash?: string;
 }
 
@@ -52,7 +52,7 @@ export async function createResearchProvenance(
   for (const source of input.sources) {
     try { const url = new URL(source.url); if (!['http:', 'https:'].includes(url.protocol)) throw new Error(); }
     catch { throw new Error('Every provenance source needs a valid HTTP or HTTPS URL.'); }
-    if (!source.name.trim() || !source.licence.trim() || !source.retrievedAt || Number.isNaN(Date.parse(source.retrievedAt))) {
+    if (!source.name.trim() || !source.licence.trim() || (source.retrievedAt !== undefined && Number.isNaN(Date.parse(source.retrievedAt)))) {
       throw new Error('Every provenance source needs a name, licence and valid retrieval timestamp.');
     }
   }
