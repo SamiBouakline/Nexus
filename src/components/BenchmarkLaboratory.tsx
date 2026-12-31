@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Activity, ArrowDownToLine, BarChart3, FileSpreadsheet, GitCompareArrows, Upload } from 'lucide-react';
 import { compareCityBenchmarks, parseCityBenchmarkCsv } from '../research/city-benchmarks';
 import type { CityBenchmarkReport } from '../research/city-benchmarks';
+import { createResearchProvenance } from '../research/provenance';
 
 function saveJson(value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
@@ -18,6 +19,28 @@ export function BenchmarkLaboratory() {
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const comparisons = useMemo(() => compareCityBenchmarks(baseline, reports), [baseline, reports]);
+
+  const exportReports = async () => {
+    if (!reports.length) return;
+    try {
+      const provenanceManifests = await Promise.all(reports.map((report) => createResearchProvenance({
+        modelName: 'NEXUS empirical city travel-time benchmark',
+        modelVersion: report.modelVersion,
+        softwareCommit: 'not embedded in this browser build',
+        datasetFingerprint: report.inputFingerprint,
+        baseSeed: report.baseSeed,
+        settings: { city: report.city, mode: report.mode, sampleCount: report.sampleCount, metrics: JSON.stringify(report.metrics) },
+        sources: [{
+          name: report.source.name, url: report.source.url, licence: report.source.licence,
+          asOfDate: report.source.asOfDate, retrievedAt: report.generatedAt,
+          contentHash: report.inputFingerprint,
+        }],
+      }, report.generatedAt)));
+      saveJson({ schema: 'nexus-benchmark-suite/1.0', exportedAt: new Date().toISOString(), reports, comparisons, provenanceManifests });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create benchmark provenance manifests.');
+    }
+  };
 
   const importCsv = async (file?: File) => {
     if (!file) return;
@@ -48,10 +71,7 @@ export function BenchmarkLaboratory() {
     <div className="benchmark-actions">
       <button className="workspace-secondary-action" onClick={downloadTemplate}><FileSpreadsheet size={14} /> CSV template</button>
       <label className="workspace-secondary-action"><Upload size={14} /> Import benchmark CSV<input type="file" accept=".csv,text/csv" onChange={(event) => { void importCsv(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /></label>
-      <button className="workspace-secondary-action" disabled={!reports.length} onClick={() => saveJson({
-        schema: 'nexus-benchmark-suite/1.0', exportedAt: new Date().toISOString(),
-        reports, comparisons, limitations: 'Only independent, correctly matched reference observations are valid benchmark evidence.',
-      })}><ArrowDownToLine size={14} /> Export reports</button>
+      <button className="workspace-secondary-action" disabled={!reports.length} onClick={() => void exportReports()}><ArrowDownToLine size={14} /> Export reports + provenance</button>
     </div>
     {error && <p className="research-error">{error}</p>}
     {status && <p className="environment-observations-success"><Activity size={13} /> {status}</p>}
