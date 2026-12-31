@@ -48,7 +48,7 @@ async function loadFeed(urlValue: string | undefined, kind: 'trip' | 'vehicle' |
   const header = env.GTFS_RT_API_KEY_HEADER?.trim() || 'x-api-key';
   if (key) headers[header] = key;
 
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(8_000) });
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(8_000), redirect: 'error' });
   if (!response.ok) throw new Error(kind + ' feed returned HTTP ' + response.status + '.');
   const declaredSize = Number(response.headers.get('content-length') ?? 0);
   if (declaredSize > MAX_FEED_BYTES) throw new Error(kind + ' feed exceeds the 5 MB safety limit.');
