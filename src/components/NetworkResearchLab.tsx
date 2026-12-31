@@ -130,7 +130,6 @@ export function NetworkResearchLab({ dataset }: Props) {
           licence: 'Open Database Licence (ODbL)',
           asOfDate: report.dataset.loadedAt.slice(0, 10),
           retrievedAt: report.dataset.loadedAt,
-          contentHash: report.dataset.fingerprint,
         }],
       });
       const payload = { ...report, modelVersion: NEXUS_MODEL_VERSION, provenance };
