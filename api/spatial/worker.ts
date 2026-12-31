@@ -27,13 +27,13 @@ export async function POST(request: Request): Promise<Response> {
     const claimed = await client.query(
       `WITH candidate AS (
          SELECT id FROM nexus_spatial_jobs
-         WHERE status = 'queued' AND attempts < 5
+         WHERE (status = 'queued' OR (status = 'running' AND lease_expires_at < now())) AND attempts < 5
          ORDER BY created_at
          FOR UPDATE SKIP LOCKED
          LIMIT 1
        )
        UPDATE nexus_spatial_jobs AS jobs
-       SET status = 'running', attempts = attempts + 1, started_at = now(), error = NULL
+       SET status = 'running', attempts = attempts + 1, started_at = now(), lease_expires_at = now() + interval '60 seconds', error = NULL
        FROM candidate
        WHERE jobs.id = candidate.id
        RETURNING jobs.id, jobs.payload`,
@@ -80,13 +80,13 @@ export async function POST(request: Request): Promise<Response> {
       'INSERT INTO nexus_spatial_job_results (job_id, result) VALUES ($1, $2::jsonb) ON CONFLICT (job_id) DO UPDATE SET result = EXCLUDED.result, completed_at = now()',
       [jobId, JSON.stringify(report)],
     );
-    await client.query("UPDATE nexus_spatial_jobs SET status = 'succeeded', finished_at = now() WHERE id = $1", [jobId]);
+    await client.query("UPDATE nexus_spatial_jobs SET status = 'succeeded', finished_at = now(), lease_expires_at = NULL WHERE id = $1", [jobId]);
     return json({ status: 'succeeded', jobId, result: report });
   } catch (error) {
     if (jobId) {
       try {
         await client.query(
-          "UPDATE nexus_spatial_jobs SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'queued' END, error = $2, finished_at = now() WHERE id = $1",
+          "UPDATE nexus_spatial_jobs SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'queued' END, error = $2, finished_at = now(), lease_expires_at = NULL WHERE id = $1",
           [jobId, (error instanceof Error ? error.message : 'Spatial worker failed.').slice(0, 1000)],
         );
       } catch { /* Preserve the original worker failure. */ }
