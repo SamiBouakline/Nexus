@@ -197,7 +197,8 @@ export function parseCityBenchmarkCsv(csv: string): CityBenchmarkReport[] {
     if (prior && JSON.stringify(prior.metadata) !== JSON.stringify(metadata)) {
       throw new Error('Source and model metadata must be consistent within each city/mode benchmark group.');
     }
-    const group = prior ?? { metadata, observations: [] };
+    const group: { metadata: Record<string, string>; observations: BenchmarkObservation[] } =
+      prior ?? { metadata, observations: [] };
     group.observations.push({
       id: row.observation_id,
       predictedMinutes: Number(row.predicted_minutes),
