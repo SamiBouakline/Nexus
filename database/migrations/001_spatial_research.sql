@@ -33,12 +33,13 @@ CREATE TABLE IF NOT EXISTS nexus_spatial_jobs (
   error text,
   created_at timestamptz NOT NULL DEFAULT now(),
   started_at timestamptz,
-  finished_at timestamptz
+  finished_at timestamptz,
+  lease_expires_at timestamptz
 );
 
 CREATE INDEX IF NOT EXISTS nexus_spatial_jobs_queue_idx
-  ON nexus_spatial_jobs (status, created_at)
-  WHERE status = 'queued';
+  ON nexus_spatial_jobs (status, created_at, lease_expires_at)
+  WHERE status IN ('queued', 'running');
 
 CREATE TABLE IF NOT EXISTS nexus_spatial_job_results (
   job_id uuid PRIMARY KEY REFERENCES nexus_spatial_jobs(id) ON DELETE CASCADE,
