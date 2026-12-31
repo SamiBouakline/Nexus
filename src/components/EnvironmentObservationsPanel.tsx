@@ -35,7 +35,7 @@ interface ProviderPayload {
   error?: string;
 }
 
-const ENVIRONMENT_CSV_TEMPLATE = 'id,variable,value,unit,latitude,longitude,observed_at,source,basis,source_url,licence\\n';
+const ENVIRONMENT_CSV_TEMPLATE = 'id,variable,value,unit,latitude,longitude,observed_at,source,basis,source_url,licence\n';
 
 const labels: Record<string, string> = {
   air_temperature_2m: 'Air temperature (2 m)',
